@@ -24,9 +24,16 @@ Makepad SandStudio 0.1.0-preview.2 is a Windows developer preview for running an
 | --- | --- |
 | [MSS_Desktop](MSS_Desktop/README.md) | IMPLEMENTED in the Rust binary. The library target is a scaffold. |
 | [MSS_MCP](MSS_MCP/README.md) | IMPLEMENTED through Python and PowerShell. The Rust library is a scaffold. |
-| [MSS_Core](MSS_Core/README.md), [MSS_API](MSS_API/README.md), [MSS_Remote](MSS_Remote/README.md), [MSS_Render](MSS_Render/README.md), [MSS_SDK](MSS_SDK/README.md) | SCAFFOLD Rust targets. Current runtime responsibilities are documented in each module. |
+| [MSS_Core](MSS_Core/README.md), [MSS_API](MSS_API/README.md), [MSS_Remote](MSS_Remote/README.md) | SCAFFOLD Rust targets. Current runtime responsibilities are documented in each module. |
+| [MSS_Render](MSS_Render/README.md), [MSS_SDK](MSS_SDK/README.md) | IMPLEMENTED viewport and typed identity primitives. Native production and app identity stay in their existing owners. |
 | [MSS_Skills](MSS_Skills/README.md) | IMPLEMENTED. Two repository-scoped Codex skills cover app control and MSS development. |
 
 [Architecture and process flow](doc/architecture.md) · [Maps](doc/maps.md) · [Tests](TESTING.md) · [Compatibility](doc/compatibility.md) · [Security](SECURITY.md) · [Known limitations](KNOWN_LIMITATIONS.md) · [License audit](LICENSE_AUDIT.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 MSS source is distributed under the [MIT license](LICENSE). RudraOffice, AI CAD, the experimental DWG worker, guest Makepad Remote, Python, PowerShell and Codex are external components. The preview assumes a trusted local user and qualified guest builds. Full OS sandbox enforcement and unattended dispatcher qualification remain unverified.
+
+## Next Windows preview
+
+This integration branch carries the Windows Preview.2 source plus the bounded owner sequence, MCP catalog fingerprint, shared viewport coordinates, app-local entity identifiers and FIFO polling updates. The Windows runtime still lives in MSS MCP, the PowerShell launcher and official Makepad Remote. MSS coordinates actions, ownership and verification for admitted guests. Office, CAD, conversion and calculation remain in the guest applications.
+
+[What's included and what remains open](doc/next-preview.md) · [40 MCP tools and their schemas](doc/mcp-catalog.json) · [Windows verification](TESTING.md)

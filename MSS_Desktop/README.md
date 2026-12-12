@@ -10,3 +10,7 @@
 - **Screenshot** saves a guest PNG. Human View records addressed actions and optional frame and semantic observations. **Close selected app** and **Detach view** send the lifecycle request first and finish the active record with the observed lifecycle result and explicit absence of a final PNG and tree. **Stop recording** requests those final observations. Choose the data to include and use **Prepare for Codex** and **Review files**. **Send to Codex** invokes the installed CLI after explicit selection. A matching completed model receipt is required for `RECEIVED`.
 
 [Runtime paths](src/runtime_paths.rs), [input mapping](src/human_input.rs), [recording](src/recording.rs) and [Codex handoff](src/codex_handoff.rs) belong to the binary. The [SKLT edges](mss_desktop.sklt) describe the historical logical design. See [building](../BUILDING.md), [configuration](../CONFIGURATION.md), [verification](../doc/testing.md) and [limitations](../KNOWN_LIMITATIONS.md).
+
+## Integrated viewport contract
+
+Human View retains independent tab state, scoped input, checked frame sequences and resize recovery. Drawn frame and clip geometry now use [MSS_Render](../MSS_Render/src/viewport.rs). The viewport receives finite logical coordinates and maps them within its half-open region. Map coordinates only after validating the selected App ID, window, frame and DPI. Native window and frame acceptance is tracked separately from the Rust regressions.

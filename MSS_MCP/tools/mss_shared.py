@@ -987,6 +987,7 @@ class Store:
                 "OPERATION_OWNER_REQUIRED", "Only the submitting connection may dispatch its exact ticket.")
         deadline = op["deadline"]
         can_stop = stop_requested is not None and op["tool"] != "mss_close_app"
+        poll_interval = 0.01
 
         while True:
             lock_budget = max(0, min(5, deadline - monotonic()))
@@ -1025,7 +1026,8 @@ class Store:
                 if is_head:
                     db.execute("UPDATE operations SET state='RUNNING',started_at=? WHERE operation_id=?", (time(), operation_id))
                     return self._operation(db, operation_id)
-            sleep(max(0, min(0.01, op["deadline"] - monotonic())))
+            sleep(max(0, min(poll_interval, op["deadline"] - monotonic())))
+            poll_interval = min(0.04, 2 * poll_interval)
 
     def mark_operation_dispatch(self, operation_id, *, deadline):
         """Fence the first possible dispatch before any side effect is attempted."""

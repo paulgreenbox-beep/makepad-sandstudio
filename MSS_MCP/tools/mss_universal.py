@@ -156,6 +156,11 @@ SEMANTIC_ACTIONS = {
 }
 
 
+SEQUENCE_ACTIONS = {"expect", "set_value", "press"}
+SEQUENCE_MAX_STEPS = 8
+SEQUENCE_MAX_BYTES = 8192
+
+
 def tool(name, description, properties, required=(), *, read=True, destructive=False):
     fields = {key: {"type": kind} for key, kind in properties.items()}
     if "if_user_seq" in fields:
@@ -165,6 +170,23 @@ def tool(name, description, properties, required=(), *, read=True, destructive=F
         fields["if_frame_sequence"].update(minimum=0, maximum=2**63 - 1)
     if "launch_mode" in fields:
         fields["launch_mode"].update(enum=list(LAUNCH_MODES), default="hidden")
+    if name == "mss_run_sequence":
+        fields["timeout_ms"].update(minimum=1, maximum=30000, default=10000)
+        selector = {"type": "object", "minProperties": 1, "maxProperties": 1,
+                    "additionalProperties": False, "properties": {
+                        key: {"type": "string", "minLength": 1, "maxLength": 256} for key in ("path", "name")
+                    }}
+        value = {"type": "string", "maxLength": 1024}
+        verify = {"type": "object", "additionalProperties": False, "required": ["target"],
+                  "oneOf": [{"required": ["value"]}, {"required": ["count"]}],
+                  "properties": {"target": selector, "value": value,
+                                 "count": {"type": "integer", "minimum": 0, "maximum": 64}}}
+        fields["steps"].update(minItems=1, maxItems=SEQUENCE_MAX_STEPS, items={
+            "type": "object", "additionalProperties": False, "required": ["action", "verify"],
+            "properties": {"action": {"enum": sorted(SEQUENCE_ACTIONS)}, "target": selector,
+                           "value": value, "verify": verify,
+                           "wait_ms": {"type": "integer", "minimum": 1, "maximum": 10000}},
+        })
     if name == "mss_app_participants":
         fields["limit"].update(minimum=1, maximum=MAX_PARTICIPANT_PAGE)
         fields["after_connection_id"].update(minLength=1, maxLength=MAX_PARTICIPANT_CURSOR_LENGTH)
@@ -313,6 +335,11 @@ TOOLS.extend([
     tool("mss_app_participants", "Read the owner and participant grants. Use limit for a page of grants and "
          "next_after_connection_id as after_connection_id for the next page.",
          {"app_id": "string", "limit": "integer", "after_connection_id": "string"}, ("app_id",)),
+    tool("mss_run_sequence",
+         "Run up to eight non-atomic semantic steps in an owned app and window. Use exact path or name selectors, "
+         "one observed user sequence and independent readback. Stops on the first failure and leaves the app open.",
+         {"app_id": "string", "w": "string", "if_user_seq": "integer", "timeout_ms": "integer", "steps": "array"},
+         ("app_id", "w", "if_user_seq", "steps"), read=False),
     tool("mss_operations_list", "Read recent per-app mutation outcomes. Set include_binding for owned or submitted "
          "operation identity and available evidence metadata.",
          {"app_id": "string", "include_binding": "boolean"}, ("app_id",)),
@@ -326,6 +353,12 @@ for item in TOOLS:
     if item["name"] in MUTATIONS:
         item["inputSchema"]["properties"]["queue_timeout_ms"] = {"type": "integer"}
 SCHEMAS = {item["name"]: item["inputSchema"] for item in TOOLS}
+TOOL_CATALOG = {
+    "count": len(TOOLS),
+    "sha256": hashlib.sha256(
+        json.dumps(TOOLS, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    ).hexdigest(),
+}
 
 
 class ToolFailure(Exception):
@@ -1018,10 +1051,13 @@ def validate(name, args):
             "integer": lambda: type(value) is int and -(2**31) <= value < 2**31,
             "number": lambda: type(value) in (int, float) and abs(value) <= 2**31 and math.isfinite(value),
             "boolean": lambda: type(value) is bool,
+            "array": lambda: isinstance(value, list),
         }[kind]()
         require(valid and ("enum" not in field or value in field["enum"]),
                 "INVALID_ARGUMENT", f"Invalid value for {key}.")
-    if "timeout_ms" in args:
+    if name == "mss_run_sequence":
+        validate_sequence(args)
+    elif "timeout_ms" in args:
         require(1 <= args["timeout_ms"] <= 15000, "INVALID_ARGUMENT", "timeout_ms must be 1–15000.")
     if "queue_timeout_ms" in args:
         require(1 <= args["queue_timeout_ms"] <= 30000,
@@ -1043,6 +1079,43 @@ def validate(name, args):
                 "INVALID_ARGUMENT", "Use a nonnegative window ID and width/height of 1–16384 layout points.")
     if name in RAW_INPUT:
         validate_input(name, args)
+
+
+def validate_sequence(args):
+    def valid_selector(selector):
+        return (isinstance(selector, dict) and set(selector) in ({"path"}, {"name"})
+                and all(isinstance(v, str) and 1 <= len(v) <= 256 and "\x00" not in v
+                        for v in selector.values()))
+
+    def valid_value(value):
+        return isinstance(value, str) and len(value) <= 1024 and "\x00" not in value
+
+    steps = args["steps"]
+    require(1 <= len(steps) <= SEQUENCE_MAX_STEPS and 1 <= args.get("timeout_ms", 10000) <= 30000
+            and len(json.dumps(args, separators=(",", ":"))) <= SEQUENCE_MAX_BYTES
+            and re.fullmatch(r"[0-9]+:[0-9]+", args["w"]) is not None,
+            "INVALID_ARGUMENT", "Sequence length, window, byte limit or deadline is invalid.")
+    for step in steps:
+        require(isinstance(step, dict) and isinstance(step.get("action"), str),
+                "INVALID_ARGUMENT", "Each sequence step needs an action.")
+        action = step["action"]
+        require(action in SEQUENCE_ACTIONS, "UNSUPPORTED", "This sequence action is not supported.")
+        fields = {"action", "verify"}
+        if action != "expect":
+            fields.add("target")
+            require(valid_selector(step.get("target")), "INVALID_ARGUMENT", "Invalid action selector.")
+        if action == "set_value":
+            fields.add("value")
+            require(valid_value(step.get("value")), "INVALID_ARGUMENT", "Invalid set_value text.")
+        require(fields <= set(step) <= fields | {"wait_ms"} and type(step.get("wait_ms", 1000)) is int
+                and 1 <= step.get("wait_ms", 1000) <= 10000,
+                "INVALID_ARGUMENT", "Unexpected sequence fields or invalid wait_ms.")
+        expected = step["verify"]
+        require(isinstance(expected, dict) and set(expected) in ({"target", "count"}, {"target", "value"})
+                and valid_selector(expected.get("target"))
+                and (valid_value(expected["value"]) if "value" in expected else
+                     type(expected["count"]) is int and 0 <= expected["count"] <= 64),
+                "INVALID_ARGUMENT", "A sequence step needs one explicit count or value postcondition.")
 
 
 def validate_input(name, args):
@@ -1456,7 +1529,7 @@ class Peer:
             report_diagnostic("[mss] Peer stdout drain failed.")
 
 
-def call_native_mutation(peer, name, args, *, deadline, before_dispatch, record_start):
+def call_native_mutation(peer, name, args, *, deadline, before_dispatch, record_start, reply_deadline=None):
     """Use the queued authorization until the first positive or uncertain pipe write."""
     if deadline is None:
         if before_dispatch is not None:
@@ -1478,7 +1551,8 @@ def call_native_mutation(peer, name, args, *, deadline, before_dispatch, record_
         return mark_started
 
     try:
-        return peer.call(name, args, dispatch_deadline=deadline, before_send=prepare_send)
+        options = {} if reply_deadline is None else {"reply_deadline": reply_deadline}
+        return peer.call(name, args, dispatch_deadline=deadline, before_send=prepare_send, **options)
     except TransportFailure as error:
         if started:
             raise
@@ -2340,7 +2414,7 @@ class App:
         return None
 
     def call(self, name, args, *, peer=None, before_dispatch=None, before_capture_publish=None,
-             dispatch_deadline=None):
+             dispatch_deadline=None, reply_deadline=None):
         native, _, _, _, read = ROUTES[name]
         self.ensure_ready(allow_unknown=read)
         require(native in self.native_tools, "UNSUPPORTED", "The admitted Makepad server does not expose this tool.")
@@ -2455,7 +2529,7 @@ class App:
                 with (self.pin_drop_file(args) if name == "mss_ui_drop" else nullcontext()):
                     result = call_native_mutation(
                         peer or self.peer, native, args, deadline=dispatch_deadline,
-                        before_dispatch=before_dispatch, record_start=record_mutation,
+                        before_dispatch=before_dispatch, record_start=record_mutation, reply_deadline=reply_deadline,
                     )
             if name == "mss_grab" and not result.get("isError"):
                 with ExitStack() as pins:
@@ -2872,7 +2946,8 @@ class Router:
         self.runtime_info = {
             "server_pid": os.getpid(), "server_started_utc": started, "connection_id": self.root.name,
             "mss_version": "0.1.0-preview.2", "mss_commit": commit, "commit_is_runtime_revision": False,
-            "source_manifest": snapshot, "minimum_free_bytes": self.minimum_free_bytes,
+            "source_manifest": snapshot, "tool_catalog": dict(TOOL_CATALOG),
+            "minimum_free_bytes": self.minimum_free_bytes,
         }
 
     @property
@@ -4187,12 +4262,113 @@ class Router:
                                 "message": "The build registry update was not replayed. Read mss_list_builds before deciding again."},
                                error=True)
 
-    def run_tool(self, name, args, *, admitted_at=None):
+    def run_sequence(self, args, deadline):
+        app_id, window = args["app_id"], args["w"]
+        app = self.get_app(app_id)
+        require(not app.participant, "OWNER_REQUIRED", "Only the owning connection may run a sequence.")
+        require(app.requested_build is None, "UNSUPPORTED", "Use individual tools for candidate build verification.")
+        steps = []
+        root = None
+
+        def call(name, options, edge=None, *, cutoff=deadline):
+            require(monotonic() < cutoff, "DEADLINE_EXPIRED", "The sequence observation or action budget has expired.")
+            require(self.get_app(app_id) is app, "IDENTITY_UNVERIFIED", "The sequence app context changed.")
+            self.permission(app_id, owner=True, deadline=cutoff)
+            reply = self.run_tool(name, options | {"app_id": app_id}, sequence_deadline=cutoff)
+            body = reply.get("structuredContent", {})
+            if edge is not None:
+                edge.update({key: body[key] for key in (
+                    "operation_id", "operation_state", "operation_sequence", "effect", "action_dispatched",
+                ) if key in body})
+            if reply.get("isError"):
+                raise ToolFailure(body.get("code", "REMOTE_ERROR"), "An MSS sequence operation was refused.")
+            return reply
+
+        def nodes(cutoff=deadline):
+            nonlocal root
+            reply = call("mss_ui_tree", {"w": window, "json": True}, cutoff=cutoff)
+            rows = [row for row in native_json(reply)["trees"] if row.get("window") == window]
+            require(len(rows) == 1 and isinstance(rows[0].get("root"), str) and rows[0]["root"],
+                    "UNKNOWN_WINDOW", "The sequence window was not uniquely observed.")
+            if root is None:
+                root = rows[0]["root"]
+            require(rows[0]["root"] == root, "UNKNOWN_WINDOW", "The sequence window root changed.")
+            return rows[0]["nodes"]
+
+        def matches(rows, selector):
+            key, expected = next(iter(selector.items()))
+            return [node for node in rows if node.get(key) == expected]
+
+        def observe(rows, condition):
+            hits = matches(rows, condition["target"])
+            if "value" in condition:
+                verified = len(hits) == 1 and hits[0].get("value") == condition["value"]
+            else:
+                verified = len(hits) == condition["count"]
+            return {"matched_count": len(hits), "verified": verified}
+
+        for index, plan in enumerate(args["steps"], start=1):
+            action = plan["action"]
+            step = {"step": index, "action": action}
+            steps.append(step)
+            stage = "observe"
+            try:
+                wait_seconds = plan.get("wait_ms", 1000) / 1000
+                until = min(deadline, monotonic() + wait_seconds) if action == "expect" else deadline
+                before = nodes(until)
+                observed = observe(before, plan["verify"])
+                if action != "expect":
+                    require(not observed["verified"], "PRECONDITION_ALREADY_MET",
+                            "A mutation requires an independently observable transition.")
+                    targets = matches(before, plan["target"])
+                    require(len(targets) == 1, "TARGET_NOT_UNIQUE", "The action selector must match exactly one node.")
+                    selected = targets[0]
+                    require(isinstance(selected.get("actions"), str) and action in selected["actions"].split(","),
+                            "UNSUPPORTED", "The selected node does not advertise the exact action.")
+                    send = {"w": window, "node": selected["id"], "action": action,
+                            "if_user_seq": args["if_user_seq"], "json": True, "queue_timeout_ms": 30000}
+                    if action == "set_value":
+                        send["v"] = plan["value"]
+                    stage = "dispatch"
+                    dispatch = step["dispatch"] = {}
+                    call("mss_ui_act", send, edge=dispatch)
+                    require(dispatch.get("operation_id") and dispatch.get("operation_state") in {"DISPATCHED", "APPLIED"},
+                            "OUTCOME_UNKNOWN", "The sequence action lacks its exact operation receipt.")
+                    stage = "verify"
+                    until = min(deadline, monotonic() + wait_seconds)
+                    observed = observe(nodes(until), plan["verify"])
+                while not observed["verified"] and monotonic() < until:
+                    self.require_connection_open()
+                    sleep(max(0, min(.05, until - monotonic())))
+                    if monotonic() >= until:
+                        break
+                    observed = observe(nodes(until), plan["verify"])
+                step["postcondition"] = observed
+                require(monotonic() < deadline, "DEADLINE_EXPIRED", "The sequence budget expired during verification.")
+                require(observed["verified"], "POSTCONDITION_NOT_MET", "Independent readback did not meet the condition.")
+                step["status"] = "VERIFIED"
+            except (ToolFailure, SharedError) as error:
+                step.update(status="FAILED", stage=stage, code=error.code)
+                return result_json({"app_id": app_id, "w": window, "code": error.code, "steps": steps}, error=True)
+            except (OSError, KeyError, TypeError, ValueError, RuntimeError, sqlite3.Error) as error:
+                # A transport or receipt exception at the dispatch boundary is never replayed.
+                code = "OUTCOME_UNKNOWN" if stage == "dispatch" else "OBSERVATION_UNAVAILABLE"
+                report_diagnostic(f"[mss] Sequence step failed: {type(error).__name__}.")
+                step.update(status="FAILED", stage=stage, code=code)
+                return result_json({"app_id": app_id, "w": window, "code": code, "steps": steps}, error=True)
+        return result_json({"app_id": app_id, "w": window, "status": "VERIFIED", "steps": steps})
+
+    def run_tool(self, name, args, *, admitted_at=None, sequence_deadline=None):
         started = monotonic() if admitted_at is None else admitted_at
         validate(name, args)
         require(not getattr(self, "stopping", False) or name == "mss_close_app",
                 "CONNECTION_CLOSING", "This connection is closing.")
         deadline = started + args.get("queue_timeout_ms", 10000) / 1000 if name in MUTATIONS else None
+        if sequence_deadline is not None:
+            deadline = sequence_deadline if deadline is None else min(deadline, sequence_deadline)
+            require(monotonic() < deadline, "DEADLINE_EXPIRED", "The sequence budget has expired.")
+        if name == "mss_run_sequence":
+            return self.run_sequence(args, started + args.get("timeout_ms", 10000) / 1000)
         if name == "mss_server_info":
             return result_json(json.loads(json.dumps(self.runtime_info)) | {
                 "mcp_protocol_version": self.mcp_protocol_version,
@@ -4521,7 +4697,8 @@ class Router:
                 if name == "mss_resize" and app.participant:
                     return app.call(name, native_args, before_dispatch=begin_dispatch, dispatch_deadline=deadline,
                                     before_capture_publish=lambda: self.confirm_observation_access(app)[1])
-                return app.call(name, native_args, before_dispatch=begin_dispatch, dispatch_deadline=deadline)
+                options = {} if sequence_deadline is None else {"reply_deadline": sequence_deadline}
+                return app.call(name, native_args, before_dispatch=begin_dispatch, dispatch_deadline=deadline, **options)
 
             # Keep the established receipt labels for ordinary input refusals.
             effect = "NOT_APPLIED" if name in {"mss_resize", "mss_ui_snap"} else "NOT_VERIFIED"
@@ -4550,7 +4727,8 @@ class Router:
                 require(state == "CLOSED", "IDENTITY_UNVERIFIED", "The observed terminal app state changed.")
                 return result_json(app.record() | {"state": "CLOSED", "w": []})
         else:
-            result = app.read_call(name, native_args, before_read=self.require_connection_open)
+            options = {} if sequence_deadline is None else {"dispatch_deadline": deadline}
+            result = app.read_call(name, native_args, before_read=self.require_connection_open, **options)
         if (frame_sequence is not None and not result.get("isError")
                 and self.shared.frame_sequence(app.app_id) == frame_sequence):
             return result_json(result["structuredContent"] | {"frame_sequence": frame_sequence})
@@ -4775,7 +4953,7 @@ def serve_stdio():
                        "mss_register_build", "mss_rollback_build"}
     # These paths can read storage even without an entry in router.apps.
     regular_tools = {"mss_list_instances", "mss_find_app", "mss_detach_app",
-                     "mss_app_participants", "mss_share_app", "mss_activate_build"}
+                     "mss_app_participants", "mss_share_app", "mss_activate_build", "mss_run_sequence"}
     operation_controls = {"mss_operations_list", "mss_operation_status", "mss_cancel_operation"}
     transport_closed = Event()
     input_eof = Event()

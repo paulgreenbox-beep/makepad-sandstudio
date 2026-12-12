@@ -18,9 +18,9 @@ If `mss` is already registered, review its command and environment before changi
 
 Other local MCP clients use the same executable, arguments and environment with their own stdio settings. This is a local server. Keep its stdin/stdout reserved for MCP and leave existing user configuration under operator control.
 
-## Tools at the release baseline
+## Tools in the next preview
 
-Use `tools/list` to get current argument types and tool annotations. The [router schemas](tools/mss_universal.py#L123) define the exact names.
+Use `tools/list` to get current argument types and tool annotations. The [router schemas](tools/mss_universal.py#L123) define the exact names. [Full catalog](../doc/mcp-catalog.json) records 40 input schemas, authority, mutation hints and test references. The tool_catalog in mss_server_info binds the running catalog.
 
 | Area | Tools |
 | --- | --- |
@@ -61,3 +61,9 @@ The owner selects sharing with `mss_share_app`. `read` allows supported observat
 On shutdown the Router signals its own Remote exchanges before waiting for request workers. A mutation interrupted after possible transmission can remain `OUTCOME_UNKNOWN`. The cleanup paths then send EOF and verify exit. After request workers finish, the Router can close or detach registered App IDs concurrently up to the connection's existing app limit. Each App ID keeps its own queue, ownership checks and exit evidence. An unconfirmed cleanup submission is recorded as unresolved. Connection retirement follows worker completion and removes that connection's remaining grants. Operation receipts and connection identity records retain their existing retention rules.
 
 [MSS process identity and cleanup](../doc/mss-cleanup-source-identity.md) · [MSS verification](../TESTING.md)
+
+### Bounded owner sequence
+
+Pass app_id, the composite semantic window w, if_user_seq and a steps array to mss_run_sequence. Each step has an exact name/path postcondition with one value or count. expect reads state, set_value and press also require an exact target, and set_value requires a value. The router accepts at most eight steps and 8192 encoded argument bytes. The total timeout is at most 30 seconds and each verification wait is at most 10 seconds. Use the individual tools for participant or candidate build workflows.
+
+A successful result contains independent postcondition results and per-mutation receipt references. An error contains the completed prefix and the failed step. Previous effects can remain. Do not replay a partially executed sequence. Long sessions can still use individual operations and fresh observation from the same App ID. The [optional recipe compiler](tools/compile_aiui_sequence.py) handles a limited semantic subset.

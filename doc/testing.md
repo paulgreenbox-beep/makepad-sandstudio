@@ -57,3 +57,7 @@ These receipts are stored under proof/release-readiness/preview1-private-paths-l
 
 
 Keep the exact checkout commit or diff hash, command and exit code, runtime versions, artifact and executable hashes, process/window identity, cleanup and known limitations with each result. Use an independent allowed runtime observation for live claims. The old Toolkit inventory and Scheduler acceptance proposal are retained as [historical research](history/initial-architecture/testing.md).
+
+## Next preview
+
+[Gate definitions](../TESTING.md) include the owned Remote helper suite. The per-app FIFO, Windows fixtures and exact schema contracts can be qualified with isolated local tests. Native visible/hidden concurrency, persistent App ID between GUI operations, DPI and live frame provenance require separate execution on admitted apps. [Current scope](next-preview.md)

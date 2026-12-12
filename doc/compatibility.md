@@ -51,3 +51,9 @@ ONLYOFFICE launch and UI behavior remain `NOT_VERIFIED`.
 - Record source revision and app/Remote executable hashes when admitting a new guest. Verify discovery and identity, the advertised tool set, addressed input/resize where enabled, a real native frame and owned closure on that exact build.
 - Record and independently test changes to pinned dependencies, declared features, supported operating systems, package assets or resource lookup. The original RC2 payload omits its font files; same-host runtime verification does not establish clean-machine portability. [Limitations](../KNOWN_LIMITATIONS.md)
 - The earlier Toolkit, Script API and Scheduler research remains reference material. Current MSS verification uses its own regressions and applicable official Makepad UI tests. Full Toolkit parity remains unverified. [Current checks](testing.md) · [Historical test plan](history/initial-architecture/testing.md)
+
+## Consolidated Windows line
+
+The shipped Preview.2 commit is b27262979d995160108325a4e0e9d1efd3e6f12a. The integration keeps all 35 names and existing input fields from the earlier running server and all 39 from Preview.2. The 40th tool is the bounded owner sequence. The additional launch_mode and include_binding fields are optional. [Exact catalog and per-tool schema comparison](mcp-catalog.json)
+
+The historical independent Rust and Linux lines have their own acceptance. The Windows Desktop pin and the native guest/Remote pin are unchanged. Explorer is an admitted external program. The source branch does not distribute an installer or a guest executable.

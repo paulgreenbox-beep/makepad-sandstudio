@@ -629,6 +629,7 @@ version = "0.1.0-preview.2"
 dependencies = [
  "makepad-fast-inflate",
  "makepad-widgets",
+ "mss-render",
 ]
 
 [[package]]

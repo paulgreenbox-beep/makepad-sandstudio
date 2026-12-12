@@ -106,3 +106,7 @@ Registration leaves the active build unchanged. Activate and rollback affect fut
 ## 5. Record and review a demonstration
 
 On a controlled RudraOffice view, start a recording, perform the demonstration, then stop. Choose the permitted data categories and describe the expected result. Select **Prepare for Codex**, review the files, then select **Send to Codex** if you authorize the handoff. **Screenshot** separately saves the guest PNG. For delivery, use an approved authenticated Codex CLI, or set `MSS_CODEX_EXE` to its absolute path. The bounded analysis uses the reviewed package. Treat delivery as received only after the matching model receipt and do not retry an unknown delivery automatically. [Handoff implementation](MSS_Desktop/src/codex_handoff.rs) · [Verification scope](TESTING.md)
+
+## Inspect the connected version
+
+Read mss_server_info and tools/list on the intended connection. The new tool_catalog is a count and SHA-256 of the JSON catalog with sorted keys, compact separators and ASCII escapes. A source version or Git commit alone cannot identify the bytes loaded by another process. The development checkout requires a separate data root for local validation. Opt-in Visible, authorized sharing, build activation and profile admission use the existing settings and procedures.

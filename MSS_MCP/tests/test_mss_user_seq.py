@@ -149,7 +149,7 @@ class UserSequenceTests(unittest.TestCase):
         self.assertEqual(result['structuredContent']['expected_user_seq'], 999999)
         self.identity_check.assert_called_once_with(self.app.identity, self.app.os_identity)
 
-    def test_visible_launch_is_the_only_public_schema_addition(self):
+    def test_visible_launch_keeps_the_public_schema_compatible(self):
         self.router.initialized = True
         listed = self.router.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         schemas = {tool["name"]: tool["inputSchema"] for tool in listed}
@@ -164,9 +164,10 @@ class UserSequenceTests(unittest.TestCase):
             "mss_document_state", "mss_save_document", "mss_list_save_folders", "mss_list_saved_files",
         }
         self.assertEqual(len(existing_names), 35)
-        self.assertEqual(len(listed), 39)
-        self.assertEqual(set(schemas) - document_names, existing_names)
-        self.assertEqual(set(schemas) - existing_names, document_names)
+        self.assertEqual(len(listed), 40)
+        sequence_names = {"mss_run_sequence"}
+        self.assertEqual(set(schemas) - document_names - sequence_names, existing_names)
+        self.assertEqual(set(schemas) - existing_names, document_names | sequence_names)
         self.assertEqual(schemas["mss_save_document"]["required"],
                          ["app_id", "document_id", "expected_revision", "filename"])
         self.assertEqual([tool for tool, schema in schemas.items() if "launch_mode" in schema["properties"]],

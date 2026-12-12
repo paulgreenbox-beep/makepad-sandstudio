@@ -30,3 +30,7 @@ Makepad SandStudio 0.1.0-preview.2 runs separate Makepad applications on native 
 - Map changes to the owning module and the applicable verification contract. Use the current MSS Rust and Python suites. For a native Makepad UI test, use the pinned official `libs/makepad_test` and Rust `#[makepad_test]` where applicable. Test through the real entry point with an owned hidden process, semantic locators, independent postconditions and verified exit. See [Testing](TESTING.md).
 - Preserve existing negative tests and evidence. Use `PASS`, `FAIL`, `BLOCKED`, `NOT_RUN` and `NOT_VERIFIED` as documented. Record exact source, inputs, command, exit status, process/window binding, observations and cleanup. An acknowledgement confirms dispatch only. Distinguish source checks, native GUI checks and installation qualification.
 - Preserve stable SKLT `object_id` values and check documented dependency semantics. SKLT describes structure. Changes to GLIF/GLYF projections require a separate task.
+
+## Integration review
+
+Use the running catalog and its SHA-256 from the same connection. After calling an action, use independent readback and keep the original dispatch and uncertainty record. A sequence has individual FIFO tickets and can stop after partial progress. Never retry a mutation because its enclosing sequence timed out. Keep guest documents, private Windows paths, Codex configuration and raw operational evidence out of public commits. [Integration status](doc/next-preview.md)

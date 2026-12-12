@@ -23,3 +23,7 @@ Keep user files, live profile pins, discovery, logs, screenshots and internal pa
 Human View recording can contain sensitive text, trees and PNGs. Review the selected export and send only with explicit user approval. The handoff revalidates its manifest and uses the installed authenticated Codex CLI for bounded read-only analysis. The handoff invocation disables app MCP, shell and web access and does not forward `OPENAI_API_KEY`. Record the response and preserve uncertainty without retry. The same-user Codex execution still relies on its installed runtime and account. [Recording](MSS_Desktop/src/recording.rs) · [Handoff](MSS_Desktop/src/codex_handoff.rs)
 
 Report security issues privately to the repository owner. Provide the source revision and a minimal sanitized reproduction.
+
+## Bounded sequences and portable primitives
+
+mss_run_sequence is an owner-only convenience for a single admitted app/window. It accepts up to eight bounded semantic steps and sends each mutation through the existing guarded FIFO. It stops at the first refusal or failed readback. The sequence does not hold an exclusive transaction across steps. The viewport transform and entity registry cannot confer permission, authenticate a remote process, or verify an application result.
