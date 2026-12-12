@@ -1,12 +1,24 @@
 //! Input in the coordinates of a displayed Makepad frame.
-use crate::remote_client::InputGeometry;
+use crate::remote_client::{FrameSequence, InputGeometry};
 use makepad_widgets::*;
 
 #[derive(Clone, PartialEq)]
 pub struct InputView {
     pub slot: usize,
     pub app_id: String,
+    pub pid: u64,
+    pub frame_revision: u64,
+    pub frame_sequence: FrameSequence,
     pub geometry: InputGeometry,
+}
+
+impl InputView {
+    pub fn same_target(&self, other: &Self) -> bool {
+        self.slot == other.slot
+            && self.app_id == other.app_id
+            && self.pid == other.pid
+            && self.geometry == other.geometry
+    }
 }
 
 pub struct Press {
@@ -42,6 +54,12 @@ pub enum Input {
         modifiers: KeyModifiers,
     },
     Text(String),
+}
+
+impl Input {
+    pub fn requires_drawn_coordinates(&self) -> bool {
+        !matches!(self, Self::Key { .. } | Self::Text(_))
+    }
 }
 
 pub fn guest_point(abs: DVec2, image: Rect, clip: Rect, layout: [f64; 2]) -> Option<DVec2> {

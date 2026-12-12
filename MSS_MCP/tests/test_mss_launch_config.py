@@ -93,6 +93,13 @@ class LaunchConfigurationTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, expected)
         self.assertFalse((self.root / "refused" / "profile.json").exists())
 
+    def test_generated_profile_byte_budget_is_checked_before_writing(self):
+        self.template["note"] = "x" * 2048
+        with (patch("mss_profiles.MAX_LAUNCH_PROFILE_BYTES", 1024),
+              self.assertRaisesRegex(ValueError, "byte budget")):
+            self.prepare("oversized", None)
+        self.assertFalse((self.root / "oversized" / "profile.json").exists())
+
     def test_explicit_build_materializes_pinned_worker_args_and_fresh_directories(self):
         record = self.register()
         with patch.dict(os.environ, {"AI_REVIT_API_TOKEN": "ambient", "AI_REVIT_ACADSHARP_WORKER": "ambient"}):

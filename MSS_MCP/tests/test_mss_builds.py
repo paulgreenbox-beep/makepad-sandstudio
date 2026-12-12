@@ -9,6 +9,7 @@ import sys
 import tempfile
 from threading import Barrier
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mss_test_fixtures import add_owned_directory_cleanup
@@ -155,6 +156,44 @@ class BuildRegistryTests(unittest.TestCase):
         self.assert_error("BUILD_HASH_MISMATCH", self.store.activate, candidate_id, "baseline", VERIFICATION)
         self.assertEqual(self.registry().select()["build_id"], "baseline")
 
+    def test_activation_stops_waiting_for_registry_lock_at_queue_deadline(self):
+        candidate = self.register()["build_id"]
+        original = self.store.state_path.read_bytes()
+        now = [100.0]
+        deadline = 100.01
+
+        def sleep(seconds):
+            self.assertGreater(seconds, 0)
+            self.assertLessEqual(seconds, deadline - now[0])
+            now[0] += seconds
+
+        with (patch("mss_builds.monotonic", side_effect=lambda: now[0]),
+              patch("mss_builds.sleep", side_effect=sleep),
+              patch("mss_builds.msvcrt.locking", side_effect=OSError("held test lock")) as lock):
+            with self.assertRaises(BuildError) as refused:
+                self.store.activate(candidate, "baseline", VERIFICATION, deadline=deadline)
+        self.assertEqual(refused.exception.code, "DEADLINE_EXPIRED")
+        self.assertEqual(lock.call_count, 1)
+        self.assertEqual(self.store.state_path.read_bytes(), original)
+
+    def test_activation_deadline_after_staging_preserves_previous_registry(self):
+        candidate = self.register()["build_id"]
+        original = self.store.state_path.read_bytes()
+        fsync = os.fsync
+        now = [100.0]
+
+        def flush_then_expire(fd):
+            fsync(fd)
+            now[0] = 101.0
+
+        with (patch("mss_builds.monotonic", side_effect=lambda: now[0]),
+              patch("mss_builds.os.fsync", side_effect=flush_then_expire)):
+            with self.assertRaises(BuildError) as refused:
+                self.store.activate(candidate, "baseline", VERIFICATION, deadline=101.0)
+        self.assertEqual(refused.exception.code, "DEADLINE_EXPIRED")
+        self.assertEqual(self.store.state_path.read_bytes(), original)
+        self.assertEqual(self.store.list()["active_build_id"], "baseline")
+
     def test_bad_active_executable_can_be_rolled_back_to_the_valid_baseline(self):
         candidate_id = self.register()["build_id"]
         self.store.activate(candidate_id, "baseline", VERIFICATION)
@@ -169,6 +208,47 @@ class BuildRegistryTests(unittest.TestCase):
         self.baseline.write_bytes(b"MZ changed after activation")
         self.assert_error("BUILD_HASH_MISMATCH", self.store.rollback, candidate_id)
         self.assertEqual(self.registry().select()["build_id"], candidate_id)
+
+    def test_build_pin_spans_registry_replacement(self):
+        for operation in ("register", "activate", "rollback"):
+            with self.subTest(operation=operation):
+                self.doCleanups()
+                self.setUp()
+                selected_path = self.baseline if operation == "rollback" else self.candidate
+                expected_bytes = selected_path.read_bytes()
+                digest = self.digest(selected_path)
+                if operation == "register":
+                    action = lambda: self.store.register(str(selected_path), digest)
+                else:
+                    candidate_id = self.register()["build_id"]
+                    if operation == "activate":
+                        action = lambda: self.store.activate(candidate_id, "baseline", VERIFICATION)
+                    else:
+                        self.store.activate(candidate_id, "baseline", VERIFICATION)
+                        action = lambda: self.store.rollback(candidate_id)
+
+                replace = os.replace
+
+                def replace_with_file_probe(staged, target):
+                    self.assertEqual(Path(target), self.store.state_path)
+                    self.assertEqual(selected_path.read_bytes(), expected_bytes)
+                    with self.assertRaises(PermissionError):
+                        selected_path.write_bytes(b"MZ cannot be changed during registry publication")
+                    with self.assertRaises(PermissionError):
+                        selected_path.unlink()
+                    return replace(staged, target)
+
+                with patch("mss_builds.os.replace", side_effect=replace_with_file_probe) as save:
+                    result = action()
+                save.assert_called_once()
+                if operation == "register":
+                    self.assertEqual(self.store.select(result["build_id"]), result)
+                    self.assertEqual(self.store.select()["build_id"], "baseline")
+                else:
+                    self.assertEqual(self.store.select()["build_id"], result["active_build_id"])
+                    self.assertEqual(Path(self.store.select()["exe_path"]), selected_path)
+                self.assertEqual(selected_path.read_bytes(), expected_bytes)
+                selected_path.write_bytes(expected_bytes)
 
     def test_concurrent_activation_allows_only_one_compare_and_swap(self):
         first = self.register()["build_id"]
@@ -193,6 +273,75 @@ class BuildRegistryTests(unittest.TestCase):
         winner = next(build_id for outcome, build_id in results if outcome == "activated")
         self.assertEqual(self.registry().select()["build_id"], winner)
         self.assert_error("BUILD_CONFLICT", self.store.rollback, "baseline")
+
+    def test_registry_bootstraps_and_contends_on_the_same_lock(self):
+        lock = self.store.directory / "rudraoffice.lock"
+        self.assertFalse(lock.exists())
+        contender = self.registry()
+        with self.store._locked():
+            self.assertTrue(lock.is_file())
+            with self.assertRaises(BuildError) as busy:
+                with contender._locked(lock_timeout=0):
+                    self.fail("Independent handle acquired an already-held registry byte range")
+            self.assertEqual(busy.exception.code, "BUILD_STATE_BUSY")
+        self.assertEqual(contender.list()["active_build_id"], "baseline")
+
+    def test_registry_refuses_opened_registry_lock_with_new_alias(self):
+        from msvcrt import locking
+
+        candidate = self.register()["build_id"]
+        lock = self.store.directory / "rudraoffice.lock"
+        prior = self.store.state_path.read_bytes()
+        alias = lock.with_name("additional.lock")
+        open_file = Path.open
+
+        def add_alias_at_open(path, *args, **kwargs):
+            if path == lock:
+                os.link(lock, alias)
+            return open_file(path, *args, **kwargs)
+
+        with (patch.object(Path, "open", add_alias_at_open),
+              patch("mss_builds.msvcrt.locking", wraps=locking) as acquire,
+              patch.object(self.store, "_load", wraps=self.store._load) as load):
+            self.assert_error("BUILD_STATE_INVALID", self.store.activate, candidate, "baseline", VERIFICATION)
+
+        acquire.assert_not_called()
+        load.assert_not_called()
+        self.assertTrue(alias.samefile(lock))
+        self.assertEqual(self.store.state_path.read_bytes(), prior)
+        alias.unlink()
+        self.assertEqual(self.store.list()["active_build_id"], "baseline")
+
+    def test_registry_refuses_a_different_opened_file_before_using_its_state(self):
+        from mss_profiles import hold_regular_read
+
+        candidate_id = self.register()["build_id"]
+        path = self.store.state_path.resolve()
+        original = path.read_bytes()
+        same_bytes = path.with_name("same-state.json")
+        same_bytes.write_bytes(original)
+        open_file = Path.open
+
+        def redirect_open(file, *args, **kwargs):
+            return open_file(same_bytes if file == path else file, *args, **kwargs)
+
+        def redirect_reader(file, **kwargs):
+            return hold_regular_read(same_bytes if file == path else file, **kwargs)
+
+        with (patch.object(Path, "open", redirect_open),
+              patch("mss_builds.hold_regular_read", side_effect=redirect_reader, create=True),
+              patch("mss_builds.json.loads", wraps=json.loads) as decode,
+              patch("mss_builds.os.replace", wraps=os.replace) as replace):
+            self.assert_error("BUILD_STATE_INVALID", self.store.list)
+            self.assert_error("BUILD_STATE_INVALID", self.store.activate,
+                              candidate_id, "baseline", VERIFICATION)
+        decode.assert_not_called()
+        replace.assert_not_called()
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(same_bytes.read_bytes(), original)
+        self.assertEqual(self.registry().select()["build_id"], "baseline")
+        verified = self.store.activate(candidate_id, "baseline", VERIFICATION)
+        self.assertEqual(verified["active_build_id"], candidate_id)
 
     def test_invalid_saved_state_fails_closed_without_rewriting_it(self):
         self.register()

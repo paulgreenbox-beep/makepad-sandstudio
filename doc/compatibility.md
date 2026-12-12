@@ -17,7 +17,34 @@ Desktop's Cargo pin and a guest's declared Makepad revision are separate. Match 
 
 The active Windows launch starts the admitted guest with `--remote` and hidden mode. The guest provides per-session discovery with a loopback TCP address and token. MSS validates the receipt and discovery, calls the official `makepad-remote app <pid> status`, then uses the official client in `makepad-remote mcp <pid>` stdio mode. A directly attached participant uses the same native app and has a separate client. [Launcher](../MSS_MCP/tools/Start-MakepadMcp.ps1) · [Router](../MSS_MCP/tools/mss_universal.py) · [Pinned Makepad Remote source](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/libs/remote/src/carrier/unix.rs)
 
+The optional if_user_seq input guard accepts exact JSON integers from 0 through 2^63-1. This matches the signed integer parser in the pinned 2271c0e Remote MCP client. The guest activity result may report an unsigned 64-bit counter in its native response text. MSS retains that value when reporting stale activity. Clients must preserve exact integer encoding when forwarding a guard. [Pinned MCP parser path](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/libs/remote/src/mcp.rs#L84-L93) · [Pinned integer parser](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/libs/strict_json/src/lib.rs#L376-L385)
+
 Earlier Makepad HTTP research and any Desktop-side test inspection endpoint describe different surfaces. The old HTTP guest path is historical guidance. Native capture sends guest-rendered PNGs for decoding by Desktop. Hosted child surfaces and Linux GPU sharing remain separate research paths. [Historical source research](history/initial-architecture/compatibility.md)
+
+## Scaled capture
+
+A retained `mss_grab` with `scale != 1` verifies the selected app and window, the actual PNG dimensions, its bytes and the output budget. Independently matching the requested scale to the original native raster remains `NOT_VERIFIED`. A geometry-bearing preview for addressed coordinates uses the existing `scale=1` geometry contract. [Capture admission](../MSS_MCP/tools/mss_universal.py#L2214) · [Scaled and legacy fixture](../MSS_MCP/tests/test_mss_resize.py#L2082)
+
+At Makepad `2271c0eb350cedd497c84373f17ad2b0b662cb72`, normal scaling rounds positive products from the actual source raster. Window status reports a separately rounded layout and DPI estimate. The raw encoder can halve the raster under the shared allocation budget and adjust the output scale. Its frame records carry the output dimensions and capture kind. Exact scale verification would require an observation bound to the same source raster and effective scaling decision. [Status](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/platform/src/remote_core.rs#L872-L905) · [Encoder fallback](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/platform/src/remote_core.rs#L245-L300) · [Normal scaling](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/platform/src/remote_core.rs#L1371-L1388) · [Frame header](https://github.com/makepad/makepad/blob/2271c0eb350cedd497c84373f17ad2b0b662cb72/platform/src/remote_core.rs#L1517-L1527)
+
+## External read-only adapter
+
+An operator can admit a separately supplied ONLYOFFICE adapter in the local
+catalog with `kind: onlyoffice` and `access: read-only`. The existing
+`mss_launch_app` route uses that profile through the same pinned launcher. MSS
+reads at most 2 MiB plus one byte from the admitted bootstrap file and refuses
+files over 2 MiB before compiling source or starting fixture setup. It verifies
+the SHA-256 of the exact bytes passed to the compiler. The integration config
+remains SHA-256 pinned and must identify the admitted launcher and PowerShell. This adapter
+uses the existing fixture contract and has no dynamic build registry. The
+distribution supplies no external adapter or admitted profile. If preparation is
+refused before launch, MSS records the fixture exit independently. A missing
+exit proof remains CLEANUP_PENDING. If only the report write fails, explicit
+cleanup recheck can record the observed exit without running teardown again.
+Desktop has no dedicated ONLYOFFICE launch tab. The synthetic regression
+covers catalog admission, the staged profile and fixture teardown. Actual
+ONLYOFFICE launch and UI behavior remain `NOT_VERIFIED`.
+[Catalog integration](../MSS_MCP/tools/mss_profiles.py) · [Published catalog example](../MSS_MCP/profiles/apps.example.json) · [Desktop profile routing](../MSS_Desktop/src/main.rs) · [Synthetic verification](../MSS_MCP/tests/test_mss_onlyoffice_compatibility.py)
 
 ## Evidence and change policy
 

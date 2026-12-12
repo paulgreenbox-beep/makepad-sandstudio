@@ -1,6 +1,6 @@
 """Local, profile-scoped executable selection for the existing MSS launcher."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 import hashlib
 import json
@@ -11,6 +11,8 @@ import re
 import stat
 import tempfile
 from time import monotonic, sleep
+
+from mss_profiles import _verify_opened_path, hold_regular_read
 
 
 BASELINE = "baseline"
@@ -129,7 +131,8 @@ class BuildRegistry:
                     return path
         raise BuildError("BUILD_PATH_DENIED", "The candidate is outside this profile's allowed build roots.")
 
-    def _check_pin(self, record):
+    @contextmanager
+    def _hold_pin(self, record):
         recorded_path = _local_shape(record["exe_path"])
         if record["build_id"] == BASELINE:
             path = _existing(recorded_path)
@@ -142,35 +145,71 @@ class BuildRegistry:
                 raise BuildError("BUILD_NOT_ADMITTED", "The executable no longer resolves to its admitted path.")
         if path.suffix.lower() != ".exe":
             raise BuildError("BUILD_PATH_DENIED", "The profile executable must be an EXE.")
-        try:
-            with path.open("rb") as stream:
+        with ExitStack() as pins:
+            try:
+                stream = pins.enter_context(hold_regular_read(path, expected_path=path))
+                if record["build_id"] != BASELINE and os.fstat(stream.fileno()).st_nlink != 1:
+                    raise ValueError("The pinned executable has file aliases.")
                 actual = hashlib.file_digest(stream, "sha256").hexdigest().upper()
-        except OSError as error:
-            raise BuildError("BUILD_MISSING", "The executable cannot be read.") from error
-        if actual != record["sha256"]:
-            raise BuildError("BUILD_HASH_MISMATCH", "The executable does not match its registered SHA-256.")
-        return dict(record)
+            except ValueError as error:
+                raise BuildError("BUILD_PATH_DENIED", "The opened executable does not match an admitted file.") from error
+            except OSError as error:
+                raise BuildError("BUILD_MISSING", "The executable cannot be read.") from error
+            if actual != record["sha256"]:
+                raise BuildError("BUILD_HASH_MISMATCH", "The executable does not match its registered SHA-256.")
+            # Errors from the registry operation retain their own classification.
+            yield dict(record)
+
+    @staticmethod
+    def _check_activation_deadline(deadline):
+        if deadline is not None and monotonic() >= deadline:
+            raise BuildError("DEADLINE_EXPIRED", "The queue deadline passed before build activation.")
 
     @contextmanager
-    def _locked(self):
+    def _locked(self, *, activation_deadline=None, lock_timeout=8, check_open=None):
+        def check_wait():
+            if check_open is not None:
+                check_open()
+            self._check_activation_deadline(activation_deadline)
+
+        check_wait()
         try:
             _existing(self.directory.parent, directory=True)
             self.directory.mkdir(exist_ok=True)
-            _existing(self.directory, directory=True)
-            lock_path = self.directory / f"{self.profile}.lock"
+            directory = _existing(self.directory, directory=True)
+            if directory != self.directory:
+                raise BuildError("BUILD_STATE_INVALID", "The build registry directory changed during admission.")
+            lock_path = directory / f"{self.profile}.lock"
             if os.path.lexists(lock_path):
-                _existing(lock_path, single_link=True)
+                admitted = _existing(lock_path, single_link=True)
+                if admitted != lock_path:
+                    raise BuildError("BUILD_STATE_INVALID", "The build registry lock path changed during admission.")
+                lock_path = admitted
             with lock_path.open("a+b") as stream:
+                try:
+                    info = os.fstat(stream.fileno())
+                    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                        raise ValueError("Expected a regular registry lock without file aliases.")
+                    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                    _verify_opened_path(kernel, msvcrt.get_osfhandle(stream.fileno()), lock_path)
+                except ValueError as error:
+                    raise BuildError("BUILD_STATE_INVALID", "The opened registry lock does not match the admitted file.") from error
                 stream.seek(0)
-                deadline = monotonic() + 8
+                deadline = monotonic() + lock_timeout
                 while True:
+                    check_wait()
                     try:
                         msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
                         break
                     except OSError as error:
-                        if monotonic() >= deadline:
+                        now = monotonic()
+                        check_wait()
+                        if now >= deadline:
                             raise BuildError("BUILD_STATE_BUSY", "The build registry is locked by another client.") from error
-                        sleep(0.05)
+                        wait_until = deadline if activation_deadline is None else min(deadline, activation_deadline)
+                        sleep(max(0, min(0.05, wait_until - now)))
+                check_wait()
                 yield
         except OSError as error:
             raise BuildError("BUILD_STATE_UNAVAILABLE", "The build registry cannot be read or updated.") from error
@@ -183,7 +222,9 @@ class BuildRegistry:
             }
         try:
             path = _existing(self.state_path, single_link=True)
-            with path.open("rb") as stream:
+            with hold_regular_read(path, expected_path=path) as stream:
+                if os.fstat(stream.fileno()).st_nlink != 1:
+                    raise ValueError("The opened registry has file aliases.")
                 data = stream.read(MAX_STATE_BYTES + 1)
             if len(data) > MAX_STATE_BYTES:
                 raise ValueError("State exceeds size limit")
@@ -235,21 +276,33 @@ class BuildRegistry:
             if selected not in (None, BASELINE) and builds[selected]["verification"] is None:
                 raise ValueError("Unreviewed active or previous build")
 
-    def _save(self, state):
+    def _save(self, state, *, activation_deadline=None, before_stage=None, before_replace=None):
         data = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
         if len(data) > MAX_STATE_BYTES:
             raise BuildError("BUILD_STATE_LIMIT", "The build registry reached its size limit.")
+        if before_stage is not None:
+            before_stage(self.directory, len(data))
         temp = None
+        replacement_attempted = False
         try:
             with tempfile.NamedTemporaryFile(mode="wb", dir=self.directory, delete=False) as stream:
                 temp = Path(stream.name)
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+            self._check_activation_deadline(activation_deadline)
+            if before_replace is not None:
+                before_replace()
+            replacement_attempted = True
             os.replace(temp, self.state_path)
-        finally:
-            if temp is not None:
-                temp.unlink(missing_ok=True)
+        except BaseException as error:
+            # A replacement attempt can consume the staging pathname even if its result is lost.
+            if temp is not None and not replacement_attempted:
+                try:
+                    temp.unlink(missing_ok=True)
+                except OSError:
+                    error.add_note("Could not remove the current registry staging file.")
+            raise
 
     def _selection(self, state):
         return {key: state[key] for key in ("profile", "active_build_id", "previous_build_id")}
@@ -268,15 +321,15 @@ class BuildRegistry:
             state = self._load()
             return self._selection(state) | {"builds": list(state["builds"].values())}
 
-    def register(self, exe_path, sha256, git_sha=None):
+    def register(self, exe_path, sha256, git_sha=None, *, before_stage=None, before_replace=None):
         sha256 = _digest(sha256, (64,), "SHA-256")
         git_sha = _digest(git_sha, (40, 64), "Git SHA").lower() if git_sha is not None else None
         path = self._candidate_path(exe_path)
         registering_baseline = self.admissions is not None and path == Path(self.baseline["exe_path"]).resolve(strict=False)
         launch_config_sha256 = None if registering_baseline else self._admission_digest(path, sha256)
         build_id = BASELINE if registering_baseline else _build_id(path, sha256, launch_config_sha256)
-        record = self._check_pin(self._record(build_id, path, sha256, git_sha, launch_config_sha256))
-        with self._locked():
+        candidate = self._record(build_id, path, sha256, git_sha, launch_config_sha256)
+        with self._hold_pin(candidate) as record, self._locked():
             state = self._load()
             for existing in state["builds"].values():
                 existing_path = Path(existing["exe_path"])
@@ -292,37 +345,45 @@ class BuildRegistry:
             if len(state["builds"]) >= MAX_BUILDS:
                 raise BuildError("BUILD_STATE_LIMIT", "This profile reached its build count limit.")
             state["builds"][build_id] = record
-            self._save(state)
+            self._save(state, before_stage=before_stage, before_replace=before_replace)
             return record
+
+    def require_registered(self, build_id):
+        """Read membership once if the registry lock is immediately available."""
+        with self._locked(lock_timeout=0):
+            self._get(self._load(), build_id)
 
     def select(self, build_id=None):
         with self._locked():
             state = self._load()
             record = self._get(state, state["active_build_id"] if build_id is None else build_id)
-            return self._check_pin(record)
+            with self._hold_pin(record) as verified:
+                return verified
 
-    def activate(self, build_id, expected_active, verification):
+    def activate(self, build_id, expected_active, verification, *, deadline=None,
+                 check_open=None, before_stage=None, before_replace=None):
         evidence = _verification(verification)
-        with self._locked():
+        with self._locked(activation_deadline=deadline, check_open=check_open):
             state = self._load()
             self._expect_active(state, expected_active)
             if build_id == expected_active:
                 raise BuildError("BUILD_CONFLICT", "This build is already active.")
             record = self._get(state, build_id)
-            self._check_pin(record)
-            record["verification"] = evidence
-            state.update(active_build_id=build_id, previous_build_id=expected_active)
-            self._save(state)
+            with self._hold_pin(record):
+                record["verification"] = evidence
+                state.update(active_build_id=build_id, previous_build_id=expected_active)
+                self._save(state, activation_deadline=deadline, before_stage=before_stage,
+                           before_replace=before_replace)
             return self._selection(state)
 
-    def rollback(self, expected_active):
+    def rollback(self, expected_active, *, before_replace=None):
         with self._locked():
             state = self._load()
             self._expect_active(state, expected_active)
             previous = state["previous_build_id"]
             if previous is None:
                 raise BuildError("NO_PREVIOUS_BUILD", "There is no previous active build to restore.")
-            self._check_pin(self._get(state, previous))
-            state.update(active_build_id=previous, previous_build_id=None)
-            self._save(state)
+            with self._hold_pin(self._get(state, previous)):
+                state.update(active_build_id=previous, previous_build_id=None)
+                self._save(state, before_replace=before_replace)
             return self._selection(state)

@@ -42,4 +42,18 @@ The published source baseline is `04ea3c52d5777adcbd9e36f0bf18572836d1d120`. The
 | Real recording handoff | Separate dev build retained a real Codex response bound to the approved export. Its original harness failed after receipt while parsing the displayed path. A readback of existing evidence verified delivery without a second send. | `codex-demonstration-handoff/REPORT.md` |
 | Clean Windows host, portability, protected execution | Clean-host resource independence NOT_RUN. Public binary redistribution BLOCKED. OS sandbox, unattended dispatcher qualification and full Toolkit parity NOT_VERIFIED. | `release-readiness/check-b-license/REPORT.md` |
 
+### Local candidate B02
+
+The later source baseline was [0357683adc8aa8556faf4d8efe2184a3898e8e73](https://github.com/paulgreenbox-beep/makepad-sandstudio/commit/0357683adc8aa8556faf4d8efe2184a3898e8e73), tree fcedb5816fb4be81df5c97a0f5a422e0dcbb4a1c. The audited release head [4ae01dd3a1a154d8a3060761179b4ee584509535](https://github.com/paulgreenbox-beep/makepad-sandstudio/commit/4ae01dd3a1a154d8a3060761179b4ee584509535) changed three documentation files relative to that tree. The checks below belong to their recorded source and artifact. The binary candidate stayed local.
+
+| Check | Recorded result | Local evidence and SHA-256 |
+| --- | --- | --- |
+| Cargo source gates | fmt, check, Clippy, tests and release build exited 0. Rust tests 12 PASS. | final-cargo-gates.json · 2af0a73c390ce74614452b177a6a11bc510e4f8f732dbcc8fd44f9e40afda5c3 |
+| Python and PowerShell source gates | Python 197 PASS and retained-process identity 8 PASS. Both exited 0. | python-powershell-checks.json · 7065592bd6503c8bb2043bfc46419726714d2e173bff9d3e564d961fa50575a3 |
+| Exact B02 package | Release build, font staging, Candle and Light exited 0. MSI SHA-256 99c46957af480fc0363f454d9ed0ec7fde6648477e4be35a4a5fc69dbd8f4fcf. | rebuild-preview1-b02/final-build.json · 2132e1b491f2b9e6c1fe76c95a9c60f9848bd3f88cf35c5143b93fcf1e534cbd |
+| Installed Windows B02 checks | Install, harness and uninstall exited 0. Ten checks passed on the development host, including app-owned PNG and process cleanup. Missing Python and missing PowerShell returned expected code 1603 in the negative installation checks. | msi-preview1-b02/result.json · 10da142158b8907c245a0b9f5c0f4874d9c998b28d97f6dc8fd5e5c140a40fac<br>installed-preview1-b02/results.json · ad7979cac76104deaa18517f3adc1623262d078c23474dc51f004025a1b3d2c7 |
+
+These receipts are stored under proof/release-readiness/preview1-private-paths-licenses in the local qualification archive. The installed harness records clean-machine qualification as NOT_RUN and zero model requests. PNG evidence belongs to the installed native checks. Real model delivery has its own receipt from the separately tested development bundle above. The historical results and earlier failures remain in their original reports. See [known limitations](../KNOWN_LIMITATIONS.md) for the remaining redistribution and runtime boundaries.
+
+
 Keep the exact checkout commit or diff hash, command and exit code, runtime versions, artifact and executable hashes, process/window identity, cleanup and known limitations with each result. Use an independent allowed runtime observation for live claims. The old Toolkit inventory and Scheduler acceptance proposal are retained as [historical research](history/initial-architecture/testing.md).

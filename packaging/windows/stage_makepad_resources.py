@@ -1,4 +1,4 @@
-"""Stage only the pinned Makepad fonts declared by the Windows Desktop PE."""
+"""Stage pinned Makepad fonts or verify the staged Desktop and font inventory."""
 
 import argparse
 import hashlib
@@ -98,17 +98,82 @@ def stage(exe, checkout, publisher_fonts, payload):
     }
 
 
+def matches_inventory_file(entry, size, digest):
+    return (isinstance(entry, dict) and type(entry.get("bytes")) is int
+            and entry["bytes"] == size and entry.get("sha256") == digest)
+
+
+def verify_staged(payload):
+    """Check that the staged Desktop and nine fonts match the supplied inventory."""
+    inventory_data = (payload / "licenses" / "COMPONENTS.json").read_bytes()
+    inventory = json.loads(inventory_data)
+    if not isinstance(inventory, dict) or inventory.get("schema") != "mss.preview.windows.notice-components.v1":
+        raise ValueError("invalid component inventory schema")
+    if inventory.get("makepad_source_revision") != MAKEPAD_REV:
+        raise ValueError("component inventory has a different declared Makepad revision")
+
+    desktop = (payload / "mss-desktop.exe").read_bytes()
+    desktop_digest = sha256(desktop)
+    if not matches_inventory_file(inventory.get("desktop_executable"), len(desktop), desktop_digest):
+        raise ValueError("Desktop executable does not match the component inventory")
+    manifest_digest = sha256(font_manifest(desktop))
+    font_metadata = inventory.get("font_asset_manifest")
+    if (not isinstance(font_metadata, dict) or font_metadata.get("set") != "International"
+            or font_metadata.get("sha256") != manifest_digest):
+        raise ValueError("embedded font manifest does not match the component inventory")
+
+    files = {f"resources/{FONT_DIR / name}": PUBLISHER_FONT_SHA256.get(name, digest)
+             for name, digest in FONT_SHA256.items()}
+    entries = inventory.get("fonts")
+    if not isinstance(entries, list) or any(
+            not isinstance(entry, dict) or not isinstance(entry.get("path"), str) for entry in entries):
+        raise ValueError("invalid component inventory font paths")
+    by_path = {entry["path"]: entry for entry in entries}
+    if len(by_path) != len(entries) or by_path.keys() != files.keys():
+        raise ValueError("component inventory font paths do not match the required assets")
+    resources = []
+    for relative, expected_hash in files.items():
+        data = (payload / relative).read_bytes()
+        actual_hash = sha256(data)
+        if actual_hash != expected_hash:
+            raise ValueError(f"{relative} does not match the approved font")
+        if not matches_inventory_file(by_path[relative], len(data), actual_hash):
+            raise ValueError(f"{relative} does not match the component inventory")
+        resources.append({"path": relative, "bytes": len(data), "sha256": actual_hash})
+
+    return {
+        "makepad_revision_declared": inventory["makepad_source_revision"],
+        "desktop_sha256": desktop_digest,
+        "desktop_bytes": len(desktop),
+        "font_manifest_sha256": manifest_digest,
+        "component_inventory_sha256": sha256(inventory_data),
+        "resources": resources,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, required=True)
-    parser.add_argument("--makepad-checkout", type=Path, required=True)
-    parser.add_argument("--publisher-fonts", type=Path, required=True)
+    parser.add_argument("--verify", action="store_true", help="check the staged assets against COMPONENTS.json")
+    parser.add_argument("--exe", type=Path)
+    parser.add_argument("--makepad-checkout", type=Path)
+    parser.add_argument("--publisher-fonts", type=Path)
     parser.add_argument("--payload", type=Path, required=True)
     args = parser.parse_args()
-    try:
-        receipt = stage(args.exe, args.makepad_checkout, args.publisher_fonts, args.payload)
-    except (OSError, ValueError, struct.error) as error:
-        parser.exit(1, f"cannot stage Makepad resources: {error}\n")
+    stage_inputs = (args.exe, args.makepad_checkout, args.publisher_fonts)
+    if args.verify:
+        if any(value is not None for value in stage_inputs):
+            parser.error("--verify takes only --payload")
+        try:
+            receipt = verify_staged(args.payload)
+        except (OSError, ValueError, struct.error) as error:
+            parser.exit(1, f"cannot verify staged payload: {error}\n")
+    else:
+        if any(value is None for value in stage_inputs):
+            parser.error("staging requires --exe, --makepad-checkout and --publisher-fonts")
+        try:
+            receipt = stage(*stage_inputs, args.payload)
+        except (OSError, ValueError, struct.error) as error:
+            parser.exit(1, f"cannot stage Makepad resources: {error}\n")
     print(json.dumps(receipt, indent=2))
 
 
