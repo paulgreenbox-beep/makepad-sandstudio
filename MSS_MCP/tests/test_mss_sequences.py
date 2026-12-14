@@ -212,8 +212,20 @@ class SequenceTests(unittest.TestCase):
 
     def test_unproven_transition_stops_with_dispatch_receipt_and_preserves_neighbor(self):
         self.guest.ignore_write = True
-        body = self.assert_failure(self.sequence(self.set_text(), self.set_text("do not run")),
-                                   "POSTCONDITION_NOT_MET")
+        clock = SimpleNamespace(current=mss.monotonic())
+        run_tool = self.router.run_tool
+
+        def finish_wait_before_poll(tool, *args, **kwargs):
+            if tool == "mss_ui_tree" and self.guest.read_count == 2:
+                # The last read missed the step window after an earlier false readback.
+                clock.current = kwargs["sequence_deadline"]
+            return run_tool(tool, *args, **kwargs)
+
+        with (patch.object(self.router, "run_tool", side_effect=finish_wait_before_poll),
+              patch.object(mss, "monotonic", side_effect=lambda: clock.current),
+              patch.object(mss, "sleep", side_effect=lambda delta: setattr(clock, "current", clock.current + delta))):
+            body = self.assert_failure(self.sequence(self.set_text(), self.set_text("do not run")),
+                                       "POSTCONDITION_NOT_MET")
         self.assertEqual(len(body["steps"]), 1)
         step = body["steps"][0]
         self.assertEqual((step["stage"], step["dispatch"]["operation_state"]), ("verify", "DISPATCHED"))

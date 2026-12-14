@@ -4342,7 +4342,12 @@ class Router:
                     sleep(max(0, min(.05, until - monotonic())))
                     if monotonic() >= until:
                         break
-                    observed = observe(nodes(until), plan["verify"])
+                    try:
+                        observed = observe(nodes(until), plan["verify"])
+                    except (ToolFailure, SharedError) as error:
+                        if error.code != "DEADLINE_EXPIRED" or monotonic() < until:
+                            raise
+                        break
                 step["postcondition"] = observed
                 require(monotonic() < deadline, "DEADLINE_EXPIRED", "The sequence budget expired during verification.")
                 require(observed["verified"], "POSTCONDITION_NOT_MET", "Independent readback did not meet the condition.")
