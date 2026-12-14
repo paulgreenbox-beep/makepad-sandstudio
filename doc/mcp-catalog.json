@@ -1,0 +1,1891 @@
+{
+  "protocol_catalog": {
+    "count": 40,
+    "sha256": "ecae128474c6c2f6a1556e038580d9c7211200fb91129c9a057ead60ded7016d"
+  },
+  "compatibility_baseline": {
+    "tools": 35,
+    "manifest_sha256": "cf13e99c0d36c3857fd3c635e6007e6a5640a84a5017f11b6d3645edec8f7e49"
+  },
+  "additional_names": [
+    "mss_document_state",
+    "mss_list_save_folders",
+    "mss_list_saved_files",
+    "mss_run_sequence",
+    "mss_save_document"
+  ],
+  "tools": [
+    {
+      "name": "mss_server_info",
+      "description": "Read this server's frozen startup identity, Python source manifest and live Remote log retention counts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "local connection; policy limits enumerated metadata",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_startup_manifest.py"
+      ]
+    },
+    {
+      "name": "mss_recheck_cleanup",
+      "description": "Reconcile a cleanup receipt owned by this connection without signalling a process. Never attaches or retries GUI actions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_cleanup.py"
+      ]
+    },
+    {
+      "name": "mss_list_apps",
+      "description": "List the operator-admitted application profiles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "local connection; policy limits enumerated metadata",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py"
+      ]
+    },
+    {
+      "name": "mss_list_builds",
+      "description": "List a profile's baseline, registered builds, active build, and rollback target.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "profile/build registry admission; policy and pin checks",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_builds.py",
+        "test_mss_build_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_register_build",
+      "description": "Register a hash-pinned EXE from the profile's operator-admitted roots. This leaves the active build unchanged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "exe_path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "git_sha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "exe_path",
+          "sha256"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "profile/build registry admission; policy and pin checks",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_builds.py",
+        "test_mss_build_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_launch_app",
+      "description": "Launch an independent owned instance of the active or explicitly selected build. Hidden is the default. Visible requires an explicitly admitted native profile.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "build_id": {
+            "type": "string"
+          },
+          "launch_mode": {
+            "type": "string",
+            "enum": [
+              "hidden",
+              "visible"
+            ],
+            "default": "hidden"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "profile launch admission or valid shared grant",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [
+          "launch_mode"
+        ],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_catalog_runtime.py",
+        "test_mss_launch_config.py",
+        "test_mss_discovery.py"
+      ]
+    },
+    {
+      "name": "mss_activate_build",
+      "description": "Switch future launches after verifying a live, explicitly selected candidate. Observe the exact window and query with ui_find before one semantic action. Then verify a count or gone transition with ui_wait in that window and collect its current tree and PNG. Describe the observed result in verification. Supply the current active ID as expected_active.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "build_id": {
+            "type": "string"
+          },
+          "expected_active": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "verification": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile",
+          "build_id",
+          "expected_active",
+          "app_id",
+          "verification"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "profile/build registry admission; policy and pin checks",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_builds.py",
+        "test_mss_build_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_rollback_build",
+      "description": "Restore the profile's previous build for future launches. Supply the current active ID as expected_active.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "expected_active": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "expected_active"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "profile/build registry admission; policy and pin checks",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_builds.py",
+        "test_mss_build_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_find_app",
+      "description": "Find instances owned by or still attached to this MCP connection and read their state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "local connection; policy limits enumerated metadata",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py"
+      ]
+    },
+    {
+      "name": "mss_transfer_fragment",
+      "description": "Paste a private Writer fragment copied in one owned RudraOffice app into the current Writer selection of another owned RudraOffice app. Format is writer-rich-text. The result contains metadata only; independently verify the edit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source_app_id": {
+            "type": "string"
+          },
+          "target_app_id": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_app_id",
+          "target_app_id",
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "ownership of both App IDs and admitted format",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_transfer.py"
+      ]
+    },
+    {
+      "name": "mss_document_state",
+      "description": "Read the Writer document ID and revision for an admitted save.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": false,
+      "version_comparison": null,
+      "test_suites": [
+        "test_mss_document_save.py"
+      ]
+    },
+    {
+      "name": "mss_save_document",
+      "description": "Save an owned Writer document as a new DOCX in the app's MSS artifact folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "document_id": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "document_id",
+          "expected_revision",
+          "filename"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": true,
+      "version_comparison": null,
+      "test_suites": [
+        "test_mss_document_save.py",
+        "test_mss_independent_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_list_save_folders",
+      "description": "List available MSS document folders for this connection.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "owner or still-authorized reader of an admitted save folder; owned terminal records can remain visible",
+      "fifo_mutation": false,
+      "version_comparison": null,
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_list_saved_files",
+      "description": "List DOCX names and sizes in an authorized MSS document folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "owner or still-authorized reader of an admitted save folder; owned terminal records can remain visible",
+      "fifo_mutation": false,
+      "version_comparison": null,
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_close_app",
+      "description": "Close an owned app through the launcher and check its exit receipt.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_cleanup.py",
+        "test_mss_coordination_faults.py"
+      ]
+    },
+    {
+      "name": "mss_status",
+      "description": "Read the owned process and window status.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_activity",
+      "description": "Read the owned app's activity sequence.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_settled",
+      "description": "Read Makepad presentation readiness.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_ui_tree",
+      "description": "Read the semantic tree. JSON is the default.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "nth": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_ui_find",
+      "description": "Find nodes by Makepad query q or semantic filters.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "nth": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_ui_act",
+      "description": "Request an advertised action on a node in its owning window. Verify the result by readback.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string"
+          },
+          "v": {
+            "type": "string"
+          },
+          "t": {
+            "type": "string"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "dx": {
+            "type": "number"
+          },
+          "dy": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "wait": {
+            "type": "boolean"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "node",
+          "w",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_user_seq.py",
+        "test_mss_sequences.py"
+      ]
+    },
+    {
+      "name": "mss_ui_type",
+      "description": "Replace text on a node that advertises semantic text replacement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "t": {
+            "type": "string"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "node",
+          "w",
+          "t"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_user_seq.py",
+        "test_mss_mutation_wire.py"
+      ]
+    },
+    {
+      "name": "mss_ui_key",
+      "description": "Send exactly one Makepad key (c) or nonempty app-local text (t) to the sole owned window. Use numeric w from status. Only c accepts k (press, down, or up) and modifiers. Shared clipboard chords are blocked. Supply all three geometry guards together.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "wait": {
+            "type": "boolean"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "if_layout_width": {
+            "type": "number"
+          },
+          "if_layout_height": {
+            "type": "number"
+          },
+          "if_dpi": {
+            "type": "number"
+          },
+          "ctrl": {
+            "type": "boolean"
+          },
+          "shift": {
+            "type": "boolean"
+          },
+          "alt": {
+            "type": "boolean"
+          },
+          "c": {
+            "type": "string"
+          },
+          "t": {
+            "type": "string"
+          },
+          "k": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "w"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_user_seq.py",
+        "test_mss_mutation_wire.py"
+      ]
+    },
+    {
+      "name": "mss_ui_mouse",
+      "description": "Send move, down, up, click, scroll, or drag in window-local points. Use numeric w from status. For scroll pass dx/dy. For drag pass x1/y1 and optionally steps (1–60). Supply all three geometry guards together. Optional if_frame_sequence checks a bound compact preview.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "wait": {
+            "type": "boolean"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "if_layout_width": {
+            "type": "number"
+          },
+          "if_layout_height": {
+            "type": "number"
+          },
+          "if_dpi": {
+            "type": "number"
+          },
+          "ctrl": {
+            "type": "boolean"
+          },
+          "shift": {
+            "type": "boolean"
+          },
+          "alt": {
+            "type": "boolean"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "if_frame_sequence": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "k": {
+            "type": "string"
+          },
+          "b": {
+            "type": "integer"
+          },
+          "dx": {
+            "type": "number"
+          },
+          "dy": {
+            "type": "number"
+          },
+          "x1": {
+            "type": "number"
+          },
+          "y1": {
+            "type": "number"
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "w",
+          "k",
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_user_seq.py",
+        "test_mss_mutation_wire.py"
+      ]
+    },
+    {
+      "name": "mss_ui_drop",
+      "description": "Drop one existing file (basename in this app's artifact directory) on its sole window. Use numeric w from status and window-local x/y. Verify the app's response independently.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "wait": {
+            "type": "boolean"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "file": {
+            "type": "string"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "w",
+          "file",
+          "x",
+          "y"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_human_view.py",
+        "test_mss_user_seq.py"
+      ]
+    },
+    {
+      "name": "mss_resize",
+      "description": "Resize the selected owned window in layout points and verify its new pixel frame. Use numeric w from mss_status. Preview reuses one transient frame path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "w",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "control if shared; profile/window policy applies",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_resize.py"
+      ]
+    },
+    {
+      "name": "mss_ui_wait",
+      "description": "Wait for a Makepad query condition, up to 15000 ms.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "nth": {
+            "type": "integer"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "gone": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "q"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py"
+      ]
+    },
+    {
+      "name": "mss_ui_snap",
+      "description": "Owner only: save a named semantic snapshot in this app.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          },
+          "queue_timeout_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": true,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_human_view.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_ui_diff",
+      "description": "Owner only: read semantic changes between this app's named snapshots.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "json": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id",
+          "a"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_grab",
+      "description": "Capture native pixels as PNG in this session's artifacts. Use metadata_only for a retained capture or frame_binding for a geometry preview.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "integer"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "geometry": {
+            "type": "boolean"
+          },
+          "metadata_only": {
+            "type": "boolean"
+          },
+          "frame_binding": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_human_view.py",
+        "test_mss_resize.py"
+      ]
+    },
+    {
+      "name": "mss_logs",
+      "description": "Read this app's runtime log.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "since": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_list_instances",
+      "description": "List owned instances and ready, explicitly shared instances in the same Windows session. Set shared_ready_only to list only ready instances shared in read or control mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shared_ready_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "local connection; policy limits enumerated metadata",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py"
+      ]
+    },
+    {
+      "name": "mss_share_app",
+      "description": "Owner only: allow local attachment in read/control mode, or revoke with private.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py"
+      ]
+    },
+    {
+      "name": "mss_attach_app",
+      "description": "Attach to an explicitly shared MSS instance in this Windows session.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "profile launch admission or valid shared grant",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py",
+        "test_mss_discovery.py"
+      ]
+    },
+    {
+      "name": "mss_detach_app",
+      "description": "Detach this participant only; never quits the application.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "attached connection",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_router.py"
+      ]
+    },
+    {
+      "name": "mss_app_participants",
+      "description": "Read the owner and participant grants. Use limit for a page of grants and next_after_connection_id as after_connection_id for the next page.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128
+          },
+          "after_connection_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "read if shared; profile/window policy applies",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_peer_deadlines.py",
+        "test_mss_authority.py"
+      ]
+    },
+    {
+      "name": "mss_run_sequence",
+      "description": "Run up to eight non-atomic semantic steps in an owned app and window. Use exact path or name selectors, one observed user sequence and independent readback. Stops on the first failure and leaves the app open.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "w": {
+            "type": "string"
+          },
+          "if_user_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30000,
+            "default": 10000
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "action",
+                "verify"
+              ],
+              "properties": {
+                "action": {
+                  "enum": [
+                    "expect",
+                    "press",
+                    "set_value"
+                  ]
+                },
+                "target": {
+                  "type": "object",
+                  "minProperties": 1,
+                  "maxProperties": 1,
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "verify": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "target"
+                  ],
+                  "oneOf": [
+                    {
+                      "required": [
+                        "value"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "count"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "target": {
+                      "type": "object",
+                      "minProperties": 1,
+                      "maxProperties": 1,
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      }
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 64
+                    }
+                  }
+                },
+                "wait_ms": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "app_id",
+          "w",
+          "if_user_seq",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "owner",
+      "fifo_mutation": false,
+      "version_comparison": null,
+      "test_suites": [
+        "test_mss_sequences.py",
+        "test_mss_toolkit_sequence.py"
+      ]
+    },
+    {
+      "name": "mss_operations_list",
+      "description": "Read recent per-app mutation outcomes. Set include_binding for owned or submitted operation identity and available evidence metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "include_binding": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "app grant plus operation-specific authority; include_binding is restricted",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [
+          "include_binding"
+        ],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_store.py",
+        "test_mss_independent_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_operation_status",
+      "description": "Read one operation without repeating it. Set include_binding for owned or submitted operation identity and available evidence metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "include_binding": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app_id",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "authority": "app grant plus operation-specific authority; include_binding is restricted",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [
+          "include_binding"
+        ],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_store.py",
+        "test_mss_independent_evidence.py"
+      ]
+    },
+    {
+      "name": "mss_cancel_operation",
+      "description": "Cancel a queued operation only. RUNNING cannot be rolled back.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "operation_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "authority": "app grant plus operation-specific authority; include_binding is restricted",
+      "fifo_mutation": false,
+      "version_comparison": {
+        "new_optional": [],
+        "changed_existing": []
+      },
+      "test_suites": [
+        "test_mss_shared_store.py",
+        "test_mss_independent_evidence.py"
+      ]
+    }
+  ]
+}

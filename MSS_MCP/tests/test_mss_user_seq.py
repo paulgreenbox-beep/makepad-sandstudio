@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 import tempfile
@@ -27,13 +28,16 @@ class Peer:
         self.action_result = mss.result_json({'result': 'handled'})
         self.actions = 'select,replace_text,focus'
 
-    def call(self, name, args):
+    def call(self, name, args, *, dispatch_deadline=None, before_send=None, reply_deadline=None):
+        if before_send is not None:
+            assert dispatch_deadline is not None
+            before_send()()
         self.calls.append((name, deepcopy(args)))
         if name == 'ui__ui':
             return mss.result_json({'trees': [{'window': '1:0', 'nodes': [
                 {'id': 'node', 'actions': self.actions}]}]})
         if name == 'ui__status':
-            return mss.result_json({'pid': 1734, 'w': [{'i': 0, 'sz': [800, 600]}]})
+            return mss.result_json({'pid': 1734, 'app': 'not-executed.exe', 'w': [{'i': 0, 'sz': [800, 600]}]})
         if name == 'ui__activity':
             if isinstance(self.activity, Exception):
                 raise self.activity
@@ -56,21 +60,24 @@ class Queue:
             raise mss.SharedError('ACCESS_DENIED', 'Fixture revoked')
         return 'owner'
 
-    def app(self, app_id):
+    def app(self, app_id, *, timeout=5):
         return self.row
 
-    def enqueue(self, app_id, name, timeout):
+    def enqueue(self, app_id, name, timeout, *, deadline=None, target=None):
         return {'operation_id': 'op_fixture'}
 
-    def wait_turn(self, operation_id):
+    def wait_turn(self, operation_id, *, stop_requested=None, admission=None):
         self.on_turn()
-        return {'operation_id': operation_id, 'state': 'RUNNING', 'sequence': 1}
+        return {'operation_id': operation_id, 'state': 'RUNNING', 'sequence': 1, 'deadline': float('inf')}
 
-    def finish(self, operation_id, state, code=None, effect='NOT_VERIFIED'):
+    def mark_operation_dispatch(self, operation_id, *, deadline):
+        assert operation_id == 'op_fixture'
+
+    def finish(self, operation_id, state, code=None, effect='NOT_VERIFIED', **_receipt):
         self.finished.append((state, code, effect))
         if state == 'OUTCOME_UNKNOWN':
             self.row['state'] = state
-        return {'operation_id': operation_id, 'state': state, 'sequence': 1}
+        return {'operation_id': operation_id, 'state': state, 'sequence': 1, 'effect': effect}
 
 
 class UserSequenceTests(unittest.TestCase):
@@ -103,7 +110,12 @@ class UserSequenceTests(unittest.TestCase):
         self.app.native_tools = {'ui__ui_act', 'ui__activity', 'ui__ui', 'ui__key', 'ui__mouse', 'ui__drop'}
         self.router = mss.Router.__new__(mss.Router)
         self.router.apps = {APP_ID: self.app}
-        self.router.closed_apps, self.router.shared = {}, None
+        self.router.closed_apps = {}
+        self.router.shared = mss.Store(
+            directory / 'coordination.sqlite3', 'fixture-owner',
+            {'pid': 1, 'birth': 1, 'windows_session': 1}, lambda _: True,
+        )
+        self.router.shared.publish(APP_ID, {'state': 'READY', 'profile': self.app.profile})
 
     def args(self, **overrides):
         return {'app_id': APP_ID, 'node': 'node', 'w': '1:0', 'action': 'select',
@@ -123,12 +135,108 @@ class UserSequenceTests(unittest.TestCase):
         self.assertEqual(self.native_mutations(), [])
         self.assertEqual(self.app.state, 'READY')
 
+    def assert_failed_receipt(self, result, code):
+        self.assertTrue(result['isError'])
+        fields = result['structuredContent']
+        self.assertEqual((fields['code'], fields['operation_state']), (code, 'FAILED'))
+        operation = self.router.shared.operation(APP_ID, fields['operation_id'])
+        self.assertEqual((operation['code'], operation['state']), (code, 'FAILED'))
+
     def test_stale_sequence_refused_without_native_action(self):
         result = self.run_action(self.args(if_user_seq=999999))
         self.assert_refused(result, 'REFUSED_STALE_USER_SEQ')
         self.assertEqual(result['structuredContent']['observed_user_seq'], 7)
         self.assertEqual(result['structuredContent']['expected_user_seq'], 999999)
         self.identity_check.assert_called_once_with(self.app.identity, self.app.os_identity)
+
+    def test_visible_launch_keeps_the_public_schema_compatible(self):
+        self.router.initialized = True
+        listed = self.router.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+        schemas = {tool["name"]: tool["inputSchema"] for tool in listed}
+        existing_names = set(mss.ROUTES) | {
+            "mss_server_info", "mss_recheck_cleanup", "mss_list_apps", "mss_list_builds",
+            "mss_register_build", "mss_launch_app", "mss_activate_build", "mss_rollback_build",
+            "mss_find_app", "mss_transfer_fragment", "mss_close_app", "mss_list_instances",
+            "mss_share_app", "mss_attach_app", "mss_detach_app", "mss_app_participants",
+            "mss_operations_list", "mss_operation_status", "mss_cancel_operation",
+        }
+        document_names = {
+            "mss_document_state", "mss_save_document", "mss_list_save_folders", "mss_list_saved_files",
+        }
+        self.assertEqual(len(existing_names), 35)
+        self.assertEqual(len(listed), 40)
+        sequence_names = {"mss_run_sequence"}
+        self.assertEqual(set(schemas) - document_names - sequence_names, existing_names)
+        self.assertEqual(set(schemas) - existing_names, document_names | sequence_names)
+        self.assertEqual(schemas["mss_save_document"]["required"],
+                         ["app_id", "document_id", "expected_revision", "filename"])
+        self.assertEqual([tool for tool, schema in schemas.items() if "launch_mode" in schema["properties"]],
+                         ["mss_launch_app"])
+        launch = schemas["mss_launch_app"]
+        self.assertEqual(launch["required"], ["profile"])
+        self.assertEqual(launch["properties"]["launch_mode"],
+                         {"type": "string", "enum": ["hidden", "visible"], "default": "hidden"})
+        for value in (None, False, 1, [], "", "Visible", "external"):
+            with self.subTest(value=value), patch.object(mss.App, "start") as start:
+                reply = self.router.handle({
+                    "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "mss_launch_app", "arguments": {"profile": "todo", "launch_mode": value}},
+                })["result"]
+                self.assertTrue(reply["isError"], reply)
+                self.assertEqual(reply["structuredContent"]["code"], "INVALID_ARGUMENT")
+                start.assert_not_called()
+
+    def test_visible_launch_refuses_non_native_or_unadmitted_profile_before_spawn(self):
+        self.router.initialized = True
+        for kind, profile in (("onlyoffice", {"visible_native_supported": True}), ("native", {}),
+                              ("native", {"visible_native_supported": 1})):
+            with self.subTest(kind=kind, profile=profile):
+                self.router.catalog = SimpleNamespace(apps=lambda: [{"profile": "todo"}],
+                    entries={"todo": {"kind": kind}}, native_template=lambda _: profile)
+                with (patch.object(mss.App, "start") as start,
+                      patch.object(self.router, "reserve_storage_quota") as reserve):
+                    reply = self.router.handle({
+                        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                        "params": {"name": "mss_launch_app",
+                                   "arguments": {"profile": "todo", "launch_mode": "visible"}},
+                    })["result"]
+                self.assertTrue(reply["isError"], reply)
+                self.assertEqual(reply["structuredContent"]["code"], "UNSUPPORTED_LAUNCH_MODE")
+                start.assert_not_called()
+                reserve.assert_not_called()
+
+    def test_visible_stale_request_stays_failed_before_a_fresh_same_app_operation(self):
+        mode = {"launch_mode": "visible", "window_visibility": "VISIBLE_AT_READY"}
+        self.app.launch_mode = "visible"
+        self.app.plan.launch_mode = "visible"
+        self.app.identity |= mode
+        self.receipt |= mode
+        receipt = self.app.plan.session_root / "fixture" / "session.json"
+        receipt.write_text(json.dumps(self.receipt), encoding="utf-8")
+        self.peer.activity = mss.result_json({"user_seq": 8})
+        rejected = self.run_action(self.args(if_user_seq=7))
+        self.assert_refused(rejected, "REFUSED_STALE_USER_SEQ")
+        self.assert_failed_receipt(rejected, "REFUSED_STALE_USER_SEQ")
+        refused = rejected["structuredContent"]
+        self.assertEqual((refused["expected_user_seq"], refused["observed_user_seq"]), (7, 8))
+        self.assertIs(self.router.apps[APP_ID], self.app)
+
+        observer = Peer()
+        observer.activity = self.peer.activity
+        self.app.read_peer = observer
+        activity = self.router.run_tool("mss_activity", {"app_id": APP_ID})["structuredContent"]
+        self.assertEqual(observer.calls, [("ui__activity", {})])
+        self.assertEqual(activity["user_seq"], 8)
+        fresh = self.run_action(self.args(v="blue", if_user_seq=activity["user_seq"]))["structuredContent"]
+        self.assertEqual(fresh["operation_state"], "DISPATCHED")
+        self.assertGreater(fresh["operation_sequence"], refused["operation_sequence"])
+        self.assertNotEqual(fresh["operation_id"], refused["operation_id"])
+        self.assertEqual(self.native_mutations(), [
+            ("ui__ui_act", {"node": "node", "w": "1:0", "action": "select",
+                            "v": "blue", "if_user_seq": 8, "json": True}),
+        ])
+        self.assertIs(self.router.apps[APP_ID], self.app)
+        self.assert_failed_receipt(rejected, "REFUSED_STALE_USER_SEQ")
 
     def test_missing_or_invalid_activity_never_defaults_to_zero(self):
         for value in ({}, {'user_seq': None}, {'user_seq': True}, {'user_seq': '0'},
@@ -146,6 +254,18 @@ class UserSequenceTests(unittest.TestCase):
                 self.peer.calls.clear()
                 self.peer.activity = value
                 self.assert_refused(self.run_action(), 'REFUSED_ACTIVITY_UNAVAILABLE')
+
+    def test_shutdown_in_activity_read_keeps_the_shutdown_refusal(self):
+        queue = self.router.shared = Queue(self.app)
+        self.peer.activity = mss.RemoteShutdown("The MSS connection is closing.")
+
+        result = self.run_action()
+
+        self.assertTrue(result["isError"], result)
+        self.assertEqual(result["structuredContent"]["code"], "CONNECTION_CLOSING")
+        self.assertEqual(queue.finished, [("FAILED", "CONNECTION_CLOSING", "NOT_VERIFIED")])
+        self.assertEqual(self.native_mutations(), [])
+        self.assertEqual(self.app.state, "READY")
 
     def test_activity_capability_missing_does_not_dispatch(self):
         self.app.native_tools.remove('ui__activity')
@@ -201,26 +321,51 @@ class UserSequenceTests(unittest.TestCase):
 
     def test_stale_process_identity_is_refused_before_activity(self):
         self.identity_check.side_effect = OSError('fixture replaced process')
-        with self.assertRaises(mss.ToolFailure) as caught:
-            self.run_action()
-        self.assertEqual(caught.exception.code, 'IDENTITY_UNVERIFIED')
+        self.assert_failed_receipt(self.run_action(), 'IDENTITY_UNVERIFIED')
         self.assertEqual(self.peer.calls, [])
 
     def test_wrong_window_is_refused_before_activity(self):
-        with self.assertRaises(mss.ToolFailure) as caught:
-            self.run_action(self.args(w='2:0'))
-        self.assertEqual(caught.exception.code, 'UNKNOWN_NODE')
+        self.assert_failed_receipt(self.run_action(self.args(w='2:0')), 'UNKNOWN_NODE')
         self.assertEqual([name for name, _ in self.peer.calls], ['ui__ui'])
 
     def test_read_only_profile_cannot_gain_dispatch_authority(self):
         self.app.plan.access = 'read-only'
-        with self.assertRaises(mss.ToolFailure) as caught:
-            self.run_action()
-        self.assertEqual(caught.exception.code, 'READ_ONLY_PROFILE')
+        self.assert_failed_receipt(self.run_action(), 'READ_ONLY_PROFILE')
         self.assertEqual(self.peer.calls, [])
 
+    def test_activity_guard_accepts_exact_wire_integer_for_each_route(self):
+        self.router.initialized = True
+        catalog = self.router.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+        schemas = {item["name"]: item["inputSchema"]["properties"] for item in catalog}
+        self.peer.action_result = mss.result_json({"result": "handled", "ok": 1})
+        self.app.artifacts.mkdir()
+        (self.app.artifacts / "fixture.txt").write_text("fixture", encoding="utf-8")
+        routes = (
+            ("mss_ui_act", {"node": "node", "w": "1:0", "action": "select", "v": "red"}),
+            ("mss_ui_type", {"node": "node", "w": "1:0", "t": "text"}),
+            ("mss_ui_key", {"w": 0, "c": "Tab"}),
+            ("mss_ui_mouse", {"w": 0, "k": "click", "x": 1, "y": 1}),
+            ("mss_ui_drop", {"w": 0, "x": 1, "y": 1, "file": "fixture.txt"}),
+        )
+        for tool, target in routes:
+            for sequence in (2**31, 2**63 - 1):
+                with self.subTest(tool=tool, sequence=sequence):
+                    self.peer.calls.clear()
+                    self.peer.activity = mss.result_json({"user_seq": sequence})
+                    response = self.router.handle({
+                        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                        "params": {"name": tool, "arguments": target | {"app_id": APP_ID, "if_user_seq": sequence}},
+                    })["result"]
+                    self.assertFalse(response["isError"], response)
+                    [(native, sent)] = self.native_mutations()
+                    self.assertEqual(native, mss.ROUTES[tool][0])
+                    self.assertIs(type(sent["if_user_seq"]), int)
+                    self.assertEqual(sent["if_user_seq"], sequence)
+                    self.assertEqual(schemas[tool]["if_user_seq"],
+                                     {"type": "integer", "minimum": 0, "maximum": 2**63 - 1})
+
     def test_invalid_requested_sequence_rejected_by_public_validation(self):
-        for value in (-1, True, '7', 1.5):
+        for value in (-1, True, '7', 1.5, 2**63, 2**64 - 1):
             with self.subTest(requested=value), self.assertRaises(mss.ToolFailure) as caught:
                 self.run_action(self.args(if_user_seq=value))
             self.assertEqual(caught.exception.code, 'INVALID_ARGUMENT')
@@ -258,15 +403,19 @@ class UserSequenceTests(unittest.TestCase):
         self.assertEqual(result['structuredContent']['code'], 'OUTCOME_UNKNOWN')
         self.assertEqual(self.app.state, 'OUTCOME_UNKNOWN')
         self.assertEqual(len(self.native_mutations()), 1)
-        with self.assertRaises(mss.ToolFailure):
+        with self.assertRaises(mss.SharedError) as caught:
             self.run_action()
+        self.assertEqual(caught.exception.code, 'OUTCOME_UNKNOWN')
         self.assertEqual(len(self.native_mutations()), 1)
 
     def test_timeout_after_dispatch_is_unknown_without_replay(self):
         self.peer.action_result = mss.TransportFailure('fixture timeout')
-        with self.assertRaises(mss.ToolFailure) as caught:
-            self.run_action()
-        self.assertEqual(caught.exception.code, 'OUTCOME_UNKNOWN')
+        result = self.run_action()
+        self.assertTrue(result['isError'])
+        fields = result['structuredContent']
+        self.assertEqual((fields['code'], fields['operation_state']), ('OUTCOME_UNKNOWN', 'OUTCOME_UNKNOWN'))
+        journal = self.router.shared.operation(APP_ID, fields['operation_id'])
+        self.assertEqual((journal['state'], journal['code']), ('OUTCOME_UNKNOWN', 'OUTCOME_UNKNOWN'))
         self.assertEqual(self.app.state, 'OUTCOME_UNKNOWN')
         self.assertEqual(len(self.native_mutations()), 1)
 
@@ -283,6 +432,135 @@ class UserSequenceTests(unittest.TestCase):
         self.peer.action_result = mss.result_json({'result': 'fallback'})
         result = self.run_action()
         self.assertEqual(result['structuredContent']['code'], 'OUTCOME_UNKNOWN')
+        self.assertEqual(len(self.native_mutations()), 1)
+
+    def test_expired_ordinary_input_does_not_reach_remote_mutation(self):
+        self.app.artifacts.mkdir()
+        (self.app.artifacts / "fixture.txt").write_text("fixture", encoding="utf-8")
+        store = mss.Store(self.app.directory / "deadline.sqlite3", "owner",
+                          {"pid": 1, "birth": 1, "windows_session": 1}, lambda _: True)
+        store.publish(APP_ID, {"state": "READY"})
+        self.router.shared = store
+        clock = 100.0
+        deadlines = []
+        call = self.peer.call
+
+        def expire_on_matching_activity(name, args, **options):
+            nonlocal clock
+            deadlines.append((options.get("dispatch_deadline"), options.get("reply_deadline")))
+            reply = call(name, args, **options)
+            if name == "ui__activity":
+                clock += 1.0
+            return reply
+
+        for tool, target, lookup in (
+            ("mss_ui_act", {"node": "node", "w": "1:0", "action": "select", "v": "red"}, "ui__ui"),
+            ("mss_ui_type", {"node": "node", "w": "1:0", "t": "text"}, "ui__ui"),
+            ("mss_ui_key", {"w": 0, "c": "Tab"}, "ui__status"),
+            ("mss_ui_mouse", {"w": 0, "k": "click", "x": 1, "y": 1}, "ui__status"),
+            ("mss_ui_drop", {"w": 0, "x": 1, "y": 1, "file": "fixture.txt"}, "ui__status"),
+        ):
+            with self.subTest(tool=tool):
+                clock = 100.0
+                deadlines.clear()
+                self.peer.calls.clear()
+                self.peer.action_result = mss.result_json({"result": "handled", "ok": 1})
+                args = target | {"app_id": APP_ID, "if_user_seq": 7, "queue_timeout_ms": 100}
+                with (patch("mss_shared.monotonic", side_effect=lambda: clock),
+                      patch.object(mss, "monotonic", side_effect=lambda: clock),
+                      patch.object(self.peer, "call", side_effect=expire_on_matching_activity)):
+                    result = self.run_action(args, tool)
+                fields = result["structuredContent"]
+                self.assertTrue(result["isError"], result)
+                self.assertEqual((fields["code"], fields["operation_state"], fields["effect"]),
+                                 ("DEADLINE_EXPIRED", "FAILED", "NOT_APPLIED"))
+                op = store.operation(APP_ID, fields["operation_id"])
+                self.assertEqual((op["tool"], op["state"], op["code"], op["effect"]),
+                                 (tool, "FAILED", "DEADLINE_EXPIRED", "NOT_APPLIED"))
+                self.assertEqual(self.app.state, "READY")
+                self.assertEqual(store.app(APP_ID)["state"], "READY")
+                self.assertEqual([name for name, _ in self.peer.calls], [lookup, "ui__activity"])
+                self.assertEqual(deadlines, [(100.1, 100.1), (100.1, 100.1)])
+
+    def test_late_semantic_target_stops_before_activity(self):
+        store = mss.Store(self.app.directory / "target.sqlite3", "owner",
+                          {"pid": 1, "birth": 1, "windows_session": 1}, lambda _: True)
+        store.publish(APP_ID, {"state": "READY"})
+        self.router.shared = store
+        clock = 100.0
+        call = self.peer.call
+
+        def expire_after_target(name, args, **options):
+            nonlocal clock
+            reply = call(name, args, **options)
+            if name == "ui__ui":
+                clock += 1.0
+            return reply
+
+        with (patch("mss_shared.monotonic", side_effect=lambda: clock),
+              patch.object(mss, "monotonic", side_effect=lambda: clock),
+              patch.object(self.peer, "call", side_effect=expire_after_target)):
+            result = self.run_action(self.args(queue_timeout_ms=100))
+
+        fields = result["structuredContent"]
+        self.assertEqual((fields["code"], fields["operation_state"], fields["effect"]),
+                         ("DEADLINE_EXPIRED", "FAILED", "NOT_APPLIED"))
+        receipt = store.operation(APP_ID, fields["operation_id"])
+        self.assertEqual((receipt["state"], receipt["code"], receipt["effect"]),
+                         ("FAILED", "DEADLINE_EXPIRED", "NOT_APPLIED"))
+        self.assertEqual([name for name, _ in self.peer.calls], ["ui__ui"])
+        self.assertEqual(self.app.state, "READY")
+        self.assertEqual(store.app(APP_ID)["state"], "READY")
+
+    def test_semantic_activity_lost_after_deadline_keeps_existing_refusal(self):
+        store = mss.Store(self.app.directory / "activity.sqlite3", "owner",
+                          {"pid": 1, "birth": 1, "windows_session": 1}, lambda _: True)
+        store.publish(APP_ID, {"state": "READY"})
+        self.router.shared = store
+        clock = 100.0
+        call = self.peer.call
+        self.peer.activity = mss.TransportFailure("Fixture activity reply lost")
+
+        def expire_during_activity(name, args, **options):
+            nonlocal clock
+            if name == "ui__activity":
+                clock += 1.0
+            return call(name, args, **options)
+
+        with (patch("mss_shared.monotonic", side_effect=lambda: clock),
+              patch.object(mss, "monotonic", side_effect=lambda: clock),
+              patch.object(self.peer, "call", side_effect=expire_during_activity)):
+            result = self.run_action(self.args(queue_timeout_ms=100))
+
+        self.assert_refused(result, "REFUSED_ACTIVITY_UNAVAILABLE")
+        fields = result["structuredContent"]
+        receipt = store.operation(APP_ID, fields["operation_id"])
+        self.assertEqual((receipt["state"], receipt["code"], receipt["effect"]),
+                         ("FAILED", "REFUSED_ACTIVITY_UNAVAILABLE", "NOT_VERIFIED"))
+        self.assertEqual(self.app.state, "READY")
+        self.assertEqual(store.app(APP_ID)["state"], "READY")
+
+    def test_ordinary_activity_refusal_with_lost_journal_write_keeps_app_available(self):
+        store = mss.Store(self.app.directory / "preflight.sqlite3", "owner",
+                          {"pid": 1, "birth": 1, "windows_session": 1}, lambda _: True)
+        store.publish(APP_ID, {"state": "READY"})
+        self.router.shared = store
+        self.peer.activity = mss.result_json({"user_seq": 8})
+        with patch.object(store, "finish", side_effect=sqlite3.OperationalError("fixture write unavailable")):
+            refused = self.run_action()
+        fields = refused["structuredContent"]
+        self.assertTrue(refused["isError"])
+        self.assertEqual((fields["code"], fields["operation_state"], fields["effect"]),
+                         ("COORDINATION_UNAVAILABLE", "CANCELLED", "NOT_DISPATCHED"))
+        op = store.operation(APP_ID, fields["operation_id"])
+        self.assertEqual((op["state"], op["effect"]), ("CANCELLED", "NOT_APPLIED"))
+        self.assertEqual(self.native_mutations(), [])
+        self.assertEqual(store.app(APP_ID)["state"], "READY")
+
+        followup = self.run_action(self.args(if_user_seq=8))
+        self.assertFalse(followup["isError"], followup)
+        self.assertEqual((followup["structuredContent"]["operation_state"], followup["structuredContent"]["effect"]),
+                         ("DISPATCHED", "NOT_VERIFIED"))
         self.assertEqual(len(self.native_mutations()), 1)
 
     def test_queued_preflight_runs_after_turn_and_records_failed_not_unknown(self):

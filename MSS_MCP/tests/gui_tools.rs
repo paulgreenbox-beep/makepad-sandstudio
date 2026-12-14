@@ -33,6 +33,13 @@ fn gui_tools_require_owned_app_and_explicit_window() {
     ] {
         fs::copy(source.join(name), tools.join(name)).unwrap();
     }
+    let buffer = fixture.join("MSS_buffer");
+    fs::create_dir_all(&buffer).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../MSS_buffer/__init__.py"),
+        buffer.join("__init__.py"),
+    )
+    .unwrap();
     fs::write(
         profiles.join("local.apps.json"),
         r#"{"schema_version":1,"launcher_sha256":"","pwsh_sha256":"","profiles":[]}"#,
@@ -43,6 +50,7 @@ fn gui_tools_require_owned_app_and_explicit_window() {
         .arg("-B")
         .arg(tools.join("mss_universal.py"))
         .current_dir(&fixture)
+        .env("MSS_DATA_ROOT", &fixture)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -1,12 +1,25 @@
 //! Input in the coordinates of a displayed Makepad frame.
-use crate::remote_client::InputGeometry;
+use crate::remote_client::{FrameSequence, InputGeometry};
 use makepad_widgets::*;
+use mss_render::viewport::{Rect as ViewportRect, ViewportTransform};
 
 #[derive(Clone, PartialEq)]
 pub struct InputView {
     pub slot: usize,
     pub app_id: String,
+    pub pid: u64,
+    pub frame_revision: u64,
+    pub frame_sequence: FrameSequence,
     pub geometry: InputGeometry,
+}
+
+impl InputView {
+    pub fn same_target(&self, other: &Self) -> bool {
+        self.slot == other.slot
+            && self.app_id == other.app_id
+            && self.pid == other.pid
+            && self.geometry == other.geometry
+    }
 }
 
 pub struct Press {
@@ -44,20 +57,18 @@ pub enum Input {
     Text(String),
 }
 
-pub fn guest_point(abs: DVec2, image: Rect, clip: Rect, layout: [f64; 2]) -> Option<DVec2> {
-    let relative = abs - image.pos;
-    let clipped = abs - clip.pos;
-    if !(0.0..image.size.x).contains(&relative.x)
-        || !(0.0..image.size.y).contains(&relative.y)
-        || !(0.0..clip.size.x).contains(&clipped.x)
-        || !(0.0..clip.size.y).contains(&clipped.y)
-        || !layout.iter().all(|size| size.is_finite() && *size > 0.0)
-    {
-        return None;
+impl Input {
+    pub fn requires_drawn_coordinates(&self) -> bool {
+        !matches!(self, Self::Key { .. } | Self::Text(_))
     }
-    let x = relative.x / image.size.x * layout[0];
-    let y = relative.y / image.size.y * layout[1];
-    ((0.0..layout[0]).contains(&x) && (0.0..layout[1]).contains(&y)).then_some(dvec2(x, y))
+}
+
+pub fn guest_point(abs: DVec2, image: Rect, clip: Rect, layout: [f64; 2]) -> Option<DVec2> {
+    let view = ViewportRect::new([image.pos.x, image.pos.y], [image.size.x, image.size.y])?;
+    let clip = ViewportRect::new([clip.pos.x, clip.pos.y], [clip.size.x, clip.size.y])?;
+    let content = ViewportRect::new([0.0, 0.0], layout)?;
+    let [x, y] = ViewportTransform::new(view, content).view_to_content([abs.x, abs.y], clip)?;
+    Some(dvec2(x, y))
 }
 
 pub fn mouse_button(button: MouseButton) -> Option<u8> {

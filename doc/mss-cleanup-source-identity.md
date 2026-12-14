@@ -42,22 +42,42 @@ proof from the same retained handle. A missing observation is not invented.
 | `FAILED_CLOSED` | Startup/admission/lifecycle failed, but retained-handle evidence confirms owned processes exited. This is not a GUI test PASS. |
 | `CLEANUP_PENDING` | Exit, ownership or client cleanup remains unconfirmed or contradictory. Preserve the original failure. |
 
-`mss_recheck_cleanup(app_id)` is observational with respect to processes: it
-does not send quit, kill or repeat UI operations. It may append reconciliation
-evidence for a previous launch in the operator-owned MSS evidence root. It
-requires the exact generated App ID and consistent materialized profile,
-session directory, receipt hashes and process binding. PID absence alone never
-qualifies cleanup; a replacement process is not signalled. A still-live original
-process or unavailable identity query remains pending. Rechecking an already
-reconciled record is idempotent. Originals are preserved, including earlier
-failure labels, and a sidecar records the effective classification.
+`mss_recheck_cleanup(app_id)` is observational with respect to processes.
+It can reconcile a launch still owned by the current MCP connection or return
+that connection's cached terminal receipt. It sends no quit, kill or GUI
+operation. The App ID, launcher receipt and retained process identity must
+match. PID absence alone cannot establish cleanup. A live original process or
+an unavailable identity query stays pending. Recheck preserves prior failures
+and can record the effective classification without repeating a close.
 
-The private, one-off legacy migration from the original development machine is
-**not distributed**. There is no admitted legacy launcher hash in this source.
-A pre-modern receipt without bound exit proof stays `CLEANUP_PENDING` with
-`LEGACY_LAUNCHER_PROVENANCE_NOT_VERIFIED`. Copying an old script or cached
-terminal label cannot authorize it. A separate operator-reviewed migration is
-required; this PR does not grant general cross-installation cleanup authority.
+A terminal recheck includes `cleanup_publication: VERIFIED` after the router confirms the applicable shared state. A failed launch that conclusively never published a shared row has no shared transition to confirm. A successful recheck can still return `CLEANUP_PENDING`. A publication error or a terminal reply without the confirmation field leaves publication unverified.
+
+Each connection retains its most recent eight ordinary graceful closes for exact recheck. Eight matches the existing active app budget. This window adds no visibility to other connections or other tools. Eviction leaves the original evidence and the closed shared row available to their existing review paths.
+
+The launcher retains up to 2 MiB each of guest stdout and stderr and continues draining beyond the cap. The final receipt records per-stream captured bytes, discarded bytes and incomplete drainage. An otherwise proven exit with truncated or incomplete capture is FAILED_CLOSED. Unverified owned exit remains CLEANUP_PENDING.
+
+A new connection cannot discover or reconcile another connection's historical
+launch by App ID. The evidence is preserved for operator review. Historical
+reconciliation requires a separately trusted exact archive directory and
+consistent profile, receipt and process binding. There is no public MCP route
+for that archive workflow.
+
+
+The historical launcher and its one-off migration files are absent from the
+distributed source. The router still recognizes the exact historical launcher
+SHA-256 for cleanup classification. In a current owned connection this requires
+an operator catalog pinned to that source. In the private archive helper it
+also requires the reviewed App ID, receipt hash and materialized profile hash
+plus the locally retained historical launcher. A legacy `GRACEFUL` receipt
+requires an integer `mcp_exit_code` for a terminal classification. A missing or
+malformed value keeps `CLEANUP_PENDING` with `OWNED_MCP_EXIT_UNCONFIRMED`,
+including during private review of an older terminal result. Guest exit proof
+and historical reports remain available. The legacy field covers the main MCP
+client. Individual one-shot Remote helper exits are unavailable in that format.
+An unrecognized legacy archive without bound exit proof stays
+`CLEANUP_PENDING` with
+`LEGACY_LAUNCHER_PROVENANCE_NOT_VERIFIED`. A cached terminal label alone cannot
+authorize cleanup. [Current classifier and archive helper](../MSS_MCP/tools/mss_universal.py)
 
 Receipts and the shared SQLite index are trusted **local operator-owned files**,
 not cryptographically signed OS attestations. Another process with the same

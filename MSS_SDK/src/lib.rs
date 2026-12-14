@@ -1,5 +1,7 @@
-//! MSS_SDK: architecture placeholder, not a working runtime.
+//! MSS_SDK: process-local typed entity identifiers.
 #![forbid(unsafe_code)]
+
+pub mod entity;
 
 /// Current implementation status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

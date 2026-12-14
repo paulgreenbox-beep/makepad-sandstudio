@@ -12,11 +12,13 @@ import sys
 import tempfile
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 
 MAX_REPLY = 512 * 1024
+BUFFER_MODULE = "MSS_buffer/__init__.py"
 REQUIRED_MODULES = {
-    "mss_universal.py", "mss_profiles.py", "mss_builds.py", "mss_process.py", "mss_shared.py",
+    "mss_universal.py", "mss_profiles.py", "mss_builds.py", "mss_process.py", "mss_shared.py", BUFFER_MODULE,
 }
 
 
@@ -37,7 +39,8 @@ class StdioFixture:
         self.log = (repo / f"{label}-stderr.log").open("xb")
         self.process = subprocess.Popen(
             [sys.executable, "-I", "-B", str(repo / "MSS_MCP/tools/mss_universal.py")],
-            cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+            cwd=repo, env=dict(os.environ, MSS_DATA_ROOT=str(repo)),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         self.reader = Thread(target=self._read, daemon=True)
@@ -118,6 +121,9 @@ class StartupManifestTests(unittest.TestCase):
         source = _tool_source()
         for path in source.glob("mss_*.py"):
             shutil.copyfile(path, self.tools / path.name)
+        buffer = self.repo / BUFFER_MODULE
+        buffer.parent.mkdir()
+        shutil.copyfile(source.parents[1] / BUFFER_MODULE, buffer)
         shutil.copyfile(source / "Start-MakepadMcp.ps1", self.tools / "Start-MakepadMcp.ps1")
         (profiles / "local.apps.json").write_text(
             '{"schema_version":1,"launcher_sha256":"","pwsh_sha256":"","profiles":[]}',
@@ -130,6 +136,10 @@ class StartupManifestTests(unittest.TestCase):
             path.name: hashlib.sha256(path.read_bytes()).hexdigest()
             for path in self.tools.glob("mss_*.py")
         }
+        self.start_hashes[BUFFER_MODULE] = hashlib.sha256(buffer.read_bytes()).hexdigest()
+
+    def module_path(self, name):
+        return (self.repo if name == BUFFER_MODULE else self.tools) / name
 
     def server(self, label="server"):
         server = StdioFixture(self.repo, label)
@@ -144,6 +154,9 @@ class StartupManifestTests(unittest.TestCase):
         self.assertIn("mss_version", info)
         self.assertIn("mss_commit", info)
         self.assertEqual(info["mcp_protocol_version"], server.initialize_result["protocolVersion"])
+        self.assertEqual(info["direct_peer_logs"], {
+            "pair_limit": 32, "retained_slots_reserved": 0, "attempts_without_stderr_retention": 0,
+        })
         snapshot = info["source_manifest"]
         self.assertIn("frozen", snapshot["capture_mode"].lower())
         datetime.fromisoformat(snapshot["captured_at_utc"].replace("Z", "+00:00"))
@@ -182,23 +195,82 @@ class StartupManifestTests(unittest.TestCase):
         self.assertFalse((self.repo / "proof").exists())
         self.assertFalse((self.repo / "MSS_MCP/profiles/local.shared").exists())
 
+    def test_storage_pressure_floor_is_reported_by_the_started_stdio_server(self):
+        with patch.dict(os.environ, {"MSS_MIN_FREE_BYTES": "1048576"}):
+            server = self.server()
+        self.assertEqual(self.manifest(server)["minimum_free_bytes"], 1048576)
+
+    def test_storage_pressure_floor_rejects_malformed_config_without_mutating_data(self):
+        for raw in ("-1", "1GiB", "1" * 20):
+            with self.subTest(raw=raw):
+                new = subprocess.run(
+                    [sys.executable, "-I", "-B", str(self.tools / "mss_universal.py")],
+                    cwd=self.repo, env=dict(os.environ, MSS_DATA_ROOT=str(self.repo), MSS_MIN_FREE_BYTES=raw),
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                self.assertEqual(new.returncode, 2)
+                self.assertIn(b"MSS_MIN_FREE_BYTES must be", new.stderr)
+                self.assertFalse((self.repo / "proof").exists())
+                self.assertFalse((self.repo / "MSS_MCP/profiles/local.shared").exists())
+
+    def test_oversized_catalog_refuses_stdio_startup_without_mutating_data(self):
+        profiles = self.repo / "MSS_MCP/profiles"
+        path = profiles / "local.apps.json"
+        payload = path.read_bytes().ljust(2 * 1024 * 1024 + 1, b" ")
+        path.write_bytes(payload)
+        started = subprocess.run(
+            [sys.executable, "-I", "-B", str(self.tools / "mss_universal.py")],
+            cwd=self.repo, env=dict(os.environ, MSS_DATA_ROOT=str(self.repo), MSS_MIN_FREE_BYTES="0"),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.assertEqual(started.returncode, 1)
+        self.assertEqual(started.stdout, b"")
+        self.assertEqual(started.stderr.strip(), b"[mss] Startup failed: CatalogTooLarge")
+        self.assertEqual(path.read_bytes(), payload)
+        self.assertEqual(list(profiles.iterdir()), [path])
+        self.assertFalse((self.repo / "proof").exists())
+
     def test_disk_edits_after_start_never_replace_manifest_of_running_code(self):
         server = self.server()
         before = self.manifest(server)
         for name in before["source_manifest"]["modules"]:
-            (self.tools / name).write_bytes(b"raise RuntimeError('MSS_CHANGED_AFTER_START')\n")
+            self.module_path(name).write_bytes(b"raise RuntimeError('MSS_CHANGED_AFTER_START')\n")
         self.assertEqual(server.tool("mss_server_info"), before)
         self.assertEqual(server.tool("mss_list_apps"), {"apps": []})
         for name, saved in before["source_manifest"]["modules"].items():
-            self.assertNotEqual(hashlib.sha256((self.tools / name).read_bytes()).hexdigest(), saved["sha256"])
+            self.assertNotEqual(hashlib.sha256(self.module_path(name).read_bytes()).hexdigest(), saved["sha256"])
         # This is a new OWN copied process, not a restart of an active connection.
         new = subprocess.run(
             [sys.executable, "-I", "-B", str(self.tools / "mss_universal.py")],
-            cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8,
+            cwd=self.repo, env=dict(os.environ, MSS_DATA_ROOT=str(self.repo)),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         self.assertNotEqual(new.returncode, 0)
         self.assertIn(b"MSS_CHANGED_AFTER_START", new.stderr)
+
+    def test_old_python_is_refused_before_router_source_or_data_is_loaded(self):
+        router = self.tools / "mss_universal.py"
+        (self.tools / "mss_profiles.py").write_text(
+            'raise RuntimeError("MSS_PROFILE_MUST_NOT_LOAD")\n', encoding="utf-8")
+        data = self.repo / "not-created"
+        # Model the version predicate in a real owned Python subprocess.
+        probe = ("import runpy, sys; sys.version_info = (3, 11, 9); "
+                 "runpy.run_path(sys.argv[1], run_name='__main__')")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", "-c", probe, str(router)],
+            cwd=self.repo, env=dict(os.environ, MSS_DATA_ROOT=str(data)),
+            capture_output=True, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn(b"CPython 3.12 or later", result.stderr)
+        self.assertNotIn(b"MSS_PROFILE_MUST_NOT_LOAD", result.stderr)
+        self.assertEqual(result.stdout, b"")
+        self.assertFalse(data.exists())
+
 
     def test_independent_connections_have_distinct_process_and_connection_identity(self):
         first, second = self.server("first"), self.server("second")

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Makepad SandStudio 0.1.0-preview.1" Manufacturer="Makepad SandStudio contributors"
-           Language="1033" Version="0.1.1" UpgradeCode="1DC5CC56-4038-4F3B-AEF9-B8187697C8E1">
+  <Product Id="*" Name="Makepad SandStudio 0.1.0-preview.2" Manufacturer="Makepad SandStudio contributors"
+           Language="1033" Version="0.1.2" UpgradeCode="1DC5CC56-4038-4F3B-AEF9-B8187697C8E1">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="INSTALLFOLDER" Secure="yes">
@@ -96,6 +96,13 @@
                 <RemoveFolder Id="RemoveLicensesFolder" On="uninstall" />
               </Component>
             </Directory>
+            <Directory Id="MssBufferDirectory" Name="MSS_buffer">
+              <Component Id="MssBuffer" Guid="0AA73737-2503-4D16-8791-D899D33D1404" Win64="yes">
+                <File Id="WriterBuffer" Source="$(var.PayloadDir)\MSS_buffer\__init__.py" />
+                <RegistryValue Root="HKCU" Key="Software\MakepadSandStudio\Preview" Name="WriterBuffer" Type="integer" Value="1" KeyPath="yes" />
+                <RemoveFolder Id="RemoveMssBufferFolder" On="uninstall" />
+              </Component>
+            </Directory>
             <Directory Id="MssMcpDirectory" Name="MSS_MCP">
               <Directory Id="MssToolsDirectory" Name="tools">
                 <Component Id="MssTools" Guid="915F8B88-670D-4F0E-AE21-AB6A11A1936D" Win64="yes">
@@ -128,6 +135,7 @@
       <ComponentRef Id="Desktop" />
       <ComponentRef Id="Documentation" />
       <ComponentRef Id="MssTools" />
+      <ComponentRef Id="MssBuffer" />
       <ComponentRef Id="MakepadWidgetAssets" />
       <ComponentRef Id="DependencyLicenses" />
       <ComponentRef Id="Shortcut" />

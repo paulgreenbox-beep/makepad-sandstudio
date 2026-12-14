@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+mss-render = { path = "../MSS_Render" }
+makepad-fast-inflate = { git = "https://github.com/makepad/makepad", rev = "130be1d0318adcf69453d925342607466353152c", version = "0.1.0" }
 makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "130be1d0318adcf69453d925342607466353152c", version = "2.0.0", default-features = false }
 
 [lib]
